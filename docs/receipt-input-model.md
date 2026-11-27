@@ -159,9 +159,12 @@ pairwise set should stay in the low hundreds per run.
 All answered 2026-11-27 (see section 0): source and merchant types, capture method,
 which date wins (purchase date; oldest among purchase dates), geography, no handwriting.
 
-## 6. Gaps in the current extractor (not changed yet)
+## 6. Gaps in the extractor (fixed after the generated tests showed them)
 
-The model's rule for the expected date is stricter than what the code does today:
+Generated receipts confirmed all three gaps on OCI (a `TransactionDate` that was not printed,
+the later of two purchase dates, and an unreadable `'26` year). The extractor now returns the
+oldest date on purchase-related OCR lines, skips unrelated-date lines, reads `'26`, and uses
+the model's date only when the OCR text has none. The original analysis:
 
 1. **Fallback picks the earliest date on any line.** `DateFinder.find` would return
    `Member since 03/12/2019`. Proposed fix: ignore dates on lines with unrelated-date

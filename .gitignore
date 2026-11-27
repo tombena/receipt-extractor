@@ -8,3 +8,6 @@ target/
 *.pem
 .oci/
 samples/
+
+# Synthetic receipts from receipts.gen.GenerateReceipts; regenerate them instead of committing
+generated/

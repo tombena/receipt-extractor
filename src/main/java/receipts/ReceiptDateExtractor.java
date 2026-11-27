@@ -29,8 +29,9 @@ import java.util.Optional;
  * Usage: ReceiptDateExtractor <receipt.pdf> <compartment-ocid> [profile]
  *
  * Sends the PDF inline to OCI Document Understanding (document type RECEIPT,
- * key-value + text extraction) in one analyzeDocument call. Reads the model's
- * TransactionDate first and falls back to regex over the OCR lines. If neither finds a
+ * key-value + text extraction) in one analyzeDocument call. Returns the oldest date on
+ * purchase-related OCR lines, cross-checked against the model's TransactionDate, which is
+ * used alone only when the OCR text has no date (see {@link #choose}). If neither finds a
  * date, it resends the PDF rotated by 180, 90 and 270 degrees (one more transaction each)
  * until one does, since OCI can miss text on upside-down or sideways photos.
  * Auth and region come from ~/.oci/config.
@@ -111,6 +112,7 @@ public final class ReceiptDateExtractor {
     /** What we found and where it came from. Log both for every receipt during the POC. */
     static final class Extraction {
         String rawModelDate;
+        Optional<LocalDate> modelDate = Optional.empty();
         Optional<LocalDate> date = Optional.empty();
         String source = "none";
         List<String> ocrLines = new ArrayList<>();
@@ -129,11 +131,7 @@ public final class ReceiptDateExtractor {
                                 && "TransactionDate".equalsIgnoreCase(field.getFieldLabel().getName())
                                 && ex.rawModelDate == null) {
                             ex.rawModelDate = field.getFieldValue() == null ? null : field.getFieldValue().getText();
-                            Optional<LocalDate> parsed = fromFieldValue(field.getFieldValue(), finder);
-                            if (parsed.isPresent()) {
-                                ex.date = parsed;
-                                ex.source = "TransactionDate field";
-                            }
+                            ex.modelDate = fromFieldValue(field.getFieldValue(), finder);
                         }
                     }
                 }
@@ -145,13 +143,34 @@ public final class ReceiptDateExtractor {
             }
         }
 
-        if (ex.date.isEmpty()) {
-            ex.date = finder.find(lines);
-            if (ex.date.isPresent()) {
-                ex.source = "regex fallback over OCR lines";
-            }
-        }
+        choose(ex, finder);
         return ex;
+    }
+
+    /**
+     * Picks the purchase date. The OCR text is the source of truth: the model's TransactionDate
+     * can be a date that is not printed at all, or the later of two purchase dates (a card slip
+     * after midnight). So the result is the oldest date on purchase-related OCR lines, and the
+     * model's date is used only when the OCR text has no date.
+     */
+    static void choose(Extraction ex, DateFinder finder) {
+        List<LocalDate> printed = finder.purchaseDates(ex.ocrLines);
+        Optional<LocalDate> oldest = printed.stream().min(LocalDate::compareTo);
+        if (oldest.isPresent()) {
+            ex.date = oldest;
+            if (ex.modelDate.isEmpty()) {
+                ex.source = "OCR text (no TransactionDate)";
+            } else if (ex.modelDate.get().equals(oldest.get())) {
+                ex.source = "OCR text, TransactionDate agrees";
+            } else if (printed.contains(ex.modelDate.get())) {
+                ex.source = "OCR text, older than TransactionDate " + ex.modelDate.get();
+            } else {
+                ex.source = "OCR text, TransactionDate " + ex.modelDate.get() + " not printed, ignored";
+            }
+        } else if (ex.modelDate.isPresent()) {
+            ex.date = ex.modelDate;
+            ex.source = "TransactionDate field (no date in OCR text)";
+        }
     }
 
     private static Optional<LocalDate> fromFieldValue(FieldValue value, DateFinder finder) {

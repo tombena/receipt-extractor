@@ -65,4 +65,21 @@ class DateFinderTest {
     void keepsEarliestPlausible() {
         assertEquals(LocalDate.of(2026, 11, 20), find("Printed 11/26/2026", "Order 11/20/2026").orElseThrow());
     }
+
+    @Test
+    void readsApostropheYear() {
+        assertEquals(LocalDate.of(2026, 3, 4), find("MAR 04 '26").orElseThrow());
+        assertEquals(LocalDate.of(2026, 3, 4), find("7:15p  Mar 4 ’26").orElseThrow());
+    }
+
+    @Test
+    void skipsUnrelatedDates() {
+        assertEquals(LocalDate.of(2026, 10, 9),
+                find("Rewards member since 03/12/2019", "10/09/2026 7:15 PM").orElseThrow());
+        assertEquals(LocalDate.of(2026, 10, 9),
+                find("Rewards: last visit 08/01/2026", "Date: 10/09/2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 10, 9),
+                find("Valid thru 11/01/2026", "Returns accepted until 11/08/2026", "10/09/2026").orElseThrow());
+        assertTrue(find("Member since 03/12/2019").isEmpty());
+    }
 }

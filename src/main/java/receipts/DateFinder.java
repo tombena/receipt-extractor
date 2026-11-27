@@ -15,8 +15,9 @@ import java.util.regex.Pattern;
  * TransactionDate field is missing or unparseable.
  *
  * Covers ISO (2026-11-26), numeric (11/26/2026, 11-26-26, 26.11.26) and
- * English month names (Nov 26, 2026 / 26 November 2026). Rejects dates in the
- * future and dates before 2000, and returns the earliest plausible match.
+ * English month names (Nov 26, 2026 / 26 November 2026 / NOV 26 '26). Rejects dates in
+ * the future and dates before 2000, skips lines about unrelated dates (member since,
+ * valid thru, return by), and returns the earliest plausible match.
  */
 public final class DateFinder {
 
@@ -38,9 +39,9 @@ public final class DateFinder {
             "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
             + "|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
 
-    // Nov 26, 2026  /  November 26 2026  /  Nov 26th, 26
+    // Nov 26, 2026  /  November 26 2026  /  Nov 26th, 26  /  NOV 26 '26
     private static final Pattern MONTH_DAY_YEAR = Pattern.compile(
-            "\\b" + MONTHS + "\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4}|\\d{2})\\b",
+            "\\b" + MONTHS + "\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+['\u2019]?(\\d{4}|\\d{2})\\b",
             Pattern.CASE_INSENSITIVE);
 
     // 26 Nov 2026  /  26-Nov-2026  /  26 November, 2026
@@ -57,17 +58,34 @@ public final class DateFinder {
         this.today = today;
     }
 
-    /** Earliest plausible date across all lines, if any. */
+    /**
+     * Lines whose dates are never the purchase date: loyalty, promotions, return policies,
+     * prescriptions. Matched case-insensitively anywhere in the line.
+     */
+    private static final Pattern UNRELATED = Pattern.compile(
+            "\\b(member|since|last\\s+visit|valid|thru|through|until|expires?|expiration|returns?"
+            + "|offer|birthday|renew\\w*|filled|rx)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    /** True if a line's dates are unrelated to the purchase, e.g. "Member since 03/12/2019". */
+    public static boolean isUnrelated(String line) {
+        return line != null && UNRELATED.matcher(line).find();
+    }
+
+    /** Earliest plausible purchase date across all lines, if any. */
     public Optional<LocalDate> find(List<String> lines) {
-        LocalDate best = null;
+        return purchaseDates(lines).stream().min(LocalDate::compareTo);
+    }
+
+    /** Every plausible date on lines that are not {@linkplain #isUnrelated unrelated}, in line order. */
+    public List<LocalDate> purchaseDates(List<String> lines) {
+        List<LocalDate> out = new ArrayList<>();
         for (String line : lines) {
-            for (LocalDate d : findAll(line)) {
-                if (best == null || d.isBefore(best)) {
-                    best = d;
-                }
+            if (!isUnrelated(line)) {
+                out.addAll(findAll(line));
             }
         }
-        return Optional.ofNullable(best);
+        return out;
     }
 
     /** Parses a single value, e.g. the raw text of the model's TransactionDate field. */
