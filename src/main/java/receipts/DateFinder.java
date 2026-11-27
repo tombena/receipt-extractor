@@ -30,8 +30,9 @@ public final class DateFinder {
             Pattern.compile("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b");
 
     // Three numeric parts are required, so a card expiry like 12/28 never matches.
+    // A single space is allowed around separators because OCR sometimes inserts one (11 /11/ 2026).
     private static final Pattern NUMERIC =
-            Pattern.compile("(?<![\\d/.\\-])(\\d{1,2})([/.\\-])(\\d{1,2})\\2(\\d{4}|\\d{2})(?![\\d/.\\-])");
+            Pattern.compile("(?<![\\d/.\\-])(\\d{1,2}) ?([/.\\-]) ?(\\d{1,2}) ?\\2 ?(\\d{4}|\\d{2})(?![\\d/.\\-])");
 
     private static final String MONTHS =
             "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"

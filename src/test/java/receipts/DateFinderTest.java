@@ -24,6 +24,12 @@ class DateFinderTest {
     }
 
     @Test
+    void toleratesOcrSpacesAroundSeparators() {
+        assertEquals(LocalDate.of(2026, 11, 11), find("Server: Alex 11 /11/ 2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 11, 11), find("11/11 /2026 6:08 PM").orElseThrow());
+    }
+
+    @Test
     void ambiguousIsMonthFirst() {
         assertEquals(LocalDate.of(2026, 3, 4), find("03/04/2026").orElseThrow());
     }

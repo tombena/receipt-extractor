@@ -30,7 +30,9 @@ import java.util.Optional;
  *
  * Sends the PDF inline to OCI Document Understanding (document type RECEIPT,
  * key-value + text extraction) in one analyzeDocument call. Reads the model's
- * TransactionDate first and falls back to regex over the OCR lines.
+ * TransactionDate first and falls back to regex over the OCR lines. If neither finds a
+ * date, it resends the PDF rotated by 180, 90 and 270 degrees (one more transaction each)
+ * until one does, since OCI can miss text on upside-down or sideways photos.
  * Auth and region come from ~/.oci/config.
  */
 public final class ReceiptDateExtractor {
@@ -48,20 +50,50 @@ public final class ReceiptDateExtractor {
         ConfigFileAuthenticationDetailsProvider auth = new ConfigFileAuthenticationDetailsProvider(config);
 
         try (AIServiceDocumentClient client = AIServiceDocumentClient.builder().build(auth)) {
-            AnalyzeDocumentResult result = analyze(client, pdf, compartmentId);
-            Extraction ex = extract(result, new DateFinder());
+            Extraction ex = extractWithRotationRetry(client, pdf, compartmentId, new DateFinder());
 
             System.out.println("File:                  " + pdf.getFileName());
             System.out.println("Model TransactionDate: " + (ex.rawModelDate == null ? "(none)" : ex.rawModelDate));
             System.out.println("Parsed date:           " + ex.date.map(LocalDate::toString).orElse("(not found)"));
             System.out.println("Source:                " + ex.source);
+            System.out.println("OCI calls:             " + ex.calls);
+            if (ex.date.isEmpty()) {
+                System.out.println("OCR lines:");
+                ex.ocrLines.forEach(l -> System.out.println("  " + l));
+            }
         }
+    }
+
+    /** Rotation retries, relative to the PDF as given. 180 first: upside-down photos are the common case. */
+    private static final int[] RETRY_ROTATIONS = {180, 90, 270};
+
+    static Extraction extractWithRotationRetry(
+            AIServiceDocumentClient client, Path pdf, String compartmentId, DateFinder finder) throws Exception {
+        byte[] original = Files.readAllBytes(pdf);
+        Extraction first = extract(analyze(client, original, compartmentId), finder);
+        first.calls = 1;
+        if (first.date.isPresent()) {
+            return first;
+        }
+        int calls = 1;
+        for (int degrees : RETRY_ROTATIONS) {
+            Extraction ex = extract(analyze(client, PdfRotation.rotate(original, degrees), compartmentId), finder);
+            ex.calls = ++calls;
+            if (ex.date.isPresent()) {
+                ex.source += " (after rotating " + degrees + " degrees)";
+                return ex;
+            }
+        }
+        first.calls = calls;
+        return first; // nothing found; report what the original orientation gave
     }
 
     static AnalyzeDocumentResult analyze(AIServiceDocumentClient client, Path pdf, String compartmentId)
             throws Exception {
-        byte[] bytes = Files.readAllBytes(pdf);
+        return analyze(client, Files.readAllBytes(pdf), compartmentId);
+    }
 
+    static AnalyzeDocumentResult analyze(AIServiceDocumentClient client, byte[] bytes, String compartmentId) {
         AnalyzeDocumentDetails details = AnalyzeDocumentDetails.builder()
                 .compartmentId(compartmentId)
                 .documentType(DocumentType.Receipt)
@@ -81,11 +113,13 @@ public final class ReceiptDateExtractor {
         String rawModelDate;
         Optional<LocalDate> date = Optional.empty();
         String source = "none";
+        List<String> ocrLines = new ArrayList<>();
+        int calls;
     }
 
     static Extraction extract(AnalyzeDocumentResult result, DateFinder finder) {
         Extraction ex = new Extraction();
-        List<String> lines = new ArrayList<>();
+        List<String> lines = ex.ocrLines;
 
         if (result.getPages() != null) {
             for (Page page : result.getPages()) {
