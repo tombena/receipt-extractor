@@ -58,6 +58,10 @@ class ReceiptDateExtractorIT {
         "receipt2-rotated-left.pdf,  2026-11-12",
         "receipt2-rotated-right.pdf, 2026-11-12",
         "receipt2-upside-down.pdf,   2026-11-12",
+        "receipt3.pdf,               2026-11-12",
+        "receipt3-rotated-left.pdf,  2026-11-12",
+        "receipt3-rotated-right.pdf, 2026-11-12",
+        "receipt3-upside-down.pdf,   2026-11-12",
     })
     void extractsExpectedDate(String fileName, String expected) throws Exception {
         assumeTrue(client != null, "Set OCI_COMPARTMENT_ID to run real-receipt tests");
