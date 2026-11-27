@@ -1,0 +1,10 @@
+target/
+*.class
+.idea/
+*.iml
+.vscode/
+.DS_Store
+# Never commit OCI credentials or test receipts with personal data
+*.pem
+.oci/
+samples/
