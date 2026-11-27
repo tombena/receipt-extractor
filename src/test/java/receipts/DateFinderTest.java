@@ -25,8 +25,8 @@ class DateFinderTest {
 
     @Test
     void toleratesOcrSpacesAroundSeparators() {
-        assertEquals(LocalDate.of(2026, 11, 11), find("Server: Alex 11 /11/ 2026").orElseThrow());
-        assertEquals(LocalDate.of(2026, 11, 11), find("11/11 /2026 6:08 PM").orElseThrow());
+        assertEquals(LocalDate.of(2026, 10, 9), find("Server: Sam 10 /09/ 2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 10, 9), find("10/09 /2026 7:15 PM").orElseThrow());
     }
 
     @Test

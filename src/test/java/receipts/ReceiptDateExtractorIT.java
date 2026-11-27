@@ -9,10 +9,13 @@ import com.oracle.bmc.auth.ConfigFileAuthenticationDetailsProvider;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
 
 /**
  * End-to-end tests against real receipt PDFs. These call OCI Document Understanding
@@ -20,7 +23,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  *
  * Needs:
  *   - OCI_COMPARTMENT_ID env var (compartment or tenancy OCID); tests are skipped without it
- *   - the PDFs in samples/ (git-ignored), or another folder via -Dreceipts.dir=...
+ *   - the PDFs and expected-dates.csv in samples/ (git-ignored), or another folder via -Dreceipts.dir=...
  * A missing PDF is skipped, not failed.
  */
 class ReceiptDateExtractorIT {
@@ -48,22 +51,34 @@ class ReceiptDateExtractorIT {
         }
     }
 
-    @ParameterizedTest(name = "{0} -> {1}")
-    @CsvSource({
-        "receipt1.pdf,               2026-11-11",
-        "receipt1-rotated-left.pdf,  2026-11-11",
-        "receipt1-rotated-right.pdf, 2026-11-11",
-        "receipt1-upside-down.pdf,   2026-11-11",
-        "receipt2.pdf,               2026-11-12",
-        "receipt2-rotated-left.pdf,  2026-11-12",
-        "receipt2-rotated-right.pdf, 2026-11-12",
-        "receipt2-upside-down.pdf,   2026-11-12",
-        "receipt3.pdf,               2026-11-12",
-        "receipt3-rotated-left.pdf,  2026-11-12",
-        "receipt3-rotated-right.pdf, 2026-11-12",
-        "receipt3-upside-down.pdf,   2026-11-12",
-    })
-    void extractsExpectedDate(String fileName, String expected) throws Exception {
+    /**
+     * One dynamic test per row of {@code expected-dates.csv} in the receipts folder:
+     * {@code <file name>,<yyyy-MM-dd>}. The file lives next to the PDFs, so the real
+     * receipts' dates never reach the repo. Blank lines and lines starting with # are ignored.
+     */
+    @TestFactory
+    Stream<DynamicTest> extractsExpectedDate() throws Exception {
+        Path csv = receiptsDir.resolve("expected-dates.csv");
+        if (!Files.exists(csv)) {
+            return Stream.of(DynamicTest.dynamicTest("expected-dates.csv",
+                    () -> assumeTrue(false, "Missing " + csv.toAbsolutePath())));
+        }
+        List<DynamicTest> tests = new ArrayList<>();
+        for (String line : Files.readAllLines(csv)) {
+            String trimmed = line.strip();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                continue;
+            }
+            String[] parts = trimmed.split(",");
+            String fileName = parts[0].strip();
+            LocalDate expected = LocalDate.parse(parts[1].strip());
+            tests.add(DynamicTest.dynamicTest(fileName + " -> " + expected,
+                    () -> checkReceipt(fileName, expected)));
+        }
+        return tests.stream();
+    }
+
+    private static void checkReceipt(String fileName, LocalDate expected) throws Exception {
         assumeTrue(client != null, "Set OCI_COMPARTMENT_ID to run real-receipt tests");
         Path pdf = receiptsDir.resolve(fileName);
         assumeTrue(Files.exists(pdf), "Missing " + pdf.toAbsolutePath());
@@ -76,6 +91,6 @@ class ReceiptDateExtractorIT {
         if (ex.date.isEmpty()) {
             ex.ocrLines.forEach(l -> System.out.println("    OCR: " + l));
         }
-        assertEquals(LocalDate.parse(expected), ex.date.orElse(null), "Parsed date for " + fileName);
+        assertEquals(expected, ex.date.orElse(null), "Parsed date for " + fileName);
     }
 }

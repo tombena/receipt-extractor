@@ -41,13 +41,17 @@ export OCI_COMPARTMENT_ID=ocid1.compartment.oc1..xxxx
 mvn verify
 ```
 
-| File | Expected date |
-|---|---|
-| `receipt1.pdf`, `receipt1-rotated-left.pdf`, `receipt1-rotated-right.pdf`, `receipt1-upside-down.pdf` | 2026-11-11 |
-| `receipt2.pdf`, `receipt2-rotated-left.pdf`, `receipt2-rotated-right.pdf`, `receipt2-upside-down.pdf` | 2026-11-12 |
-| `receipt3.pdf`, `receipt3-rotated-left.pdf`, `receipt3-rotated-right.pdf`, `receipt3-upside-down.pdf` | 2026-11-12 |
+The expected dates live next to the PDFs in `samples/expected-dates.csv`, also git-ignored, one `<file name>,<yyyy-MM-dd>` per line:
 
-Without `OCI_COMPARTMENT_ID` these tests are skipped, and a missing PDF is skipped rather than failed.
+```csv
+# lines starting with # are ignored
+receipt1.pdf,2026-01-15
+receipt1-upside-down.pdf,2026-01-15
+```
+
+Each line becomes one test. Rotated copies of the same receipt expect the same date.
+
+Without `OCI_COMPARTMENT_ID` these tests are skipped, and a missing PDF or a missing `expected-dates.csv` is skipped rather than failed.
 Use `-Dreceipts.dir=/other/folder` to read the PDFs from another folder.
 
 ## Run
