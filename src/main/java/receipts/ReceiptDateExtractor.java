@@ -33,7 +33,8 @@ import java.util.Optional;
  * purchase-related OCR lines, cross-checked against the model's TransactionDate, which is
  * used alone only when the OCR text has no date (see {@link #choose}). If neither finds a
  * date, it resends the PDF rotated by 180, 90 and 270 degrees (one more transaction each)
- * until one does, since OCI can miss text on upside-down or sideways photos.
+ * until one does, since OCI can miss text on upside-down or sideways photos. A failed OCI
+ * call is retried twice when the error can be temporary, then counts as "no date".
  * Auth and region come from ~/.oci/config.
  */
 public final class ReceiptDateExtractor {
@@ -58,6 +59,7 @@ public final class ReceiptDateExtractor {
             System.out.println("Parsed date:           " + ex.date.map(LocalDate::toString).orElse("(not found)"));
             System.out.println("Source:                " + ex.source);
             System.out.println("OCI calls:             " + ex.calls);
+            ex.errors.forEach(e -> System.out.println("OCI error:             " + e));
             if (ex.date.isEmpty()) {
                 System.out.println("OCR lines:");
                 ex.ocrLines.forEach(l -> System.out.println("  " + l));
@@ -65,28 +67,104 @@ public final class ReceiptDateExtractor {
         }
     }
 
-    /** Rotation retries, relative to the PDF as given. 180 first: upside-down photos are the common case. */
-    private static final int[] RETRY_ROTATIONS = {180, 90, 270};
+    /** Orientations tried in order, relative to the PDF as given. 180 first: upside-down photos are the common case. */
+    static final int[] ROTATIONS = {0, 180, 90, 270};
+
+    /** Waits before each retry of a failed OCI call: 2 retries, so at most 3 requests per orientation. */
+    static final long[] RETRY_WAITS_MS = {1_000, 3_000};
+
+    /** One OCI analyzeDocument call. Production wraps the SDK client; tests return canned results. */
+    @FunctionalInterface
+    interface Analyzer {
+        AnalyzeDocumentResult analyze(byte[] pdf) throws Exception;
+    }
+
+    /** How the extractor waits between retries. Tests pass a no-op. */
+    @FunctionalInterface
+    interface Sleeper {
+        void sleep(long millis) throws InterruptedException;
+    }
 
     static Extraction extractWithRotationRetry(
             AIServiceDocumentClient client, Path pdf, String compartmentId, DateFinder finder) throws Exception {
-        byte[] original = Files.readAllBytes(pdf);
-        Extraction first = extract(analyze(client, original, compartmentId), finder);
-        first.calls = 1;
-        if (first.date.isPresent()) {
-            return first;
-        }
-        int calls = 1;
-        for (int degrees : RETRY_ROTATIONS) {
-            Extraction ex = extract(analyze(client, PdfRotation.rotate(original, degrees), compartmentId), finder);
-            ex.calls = ++calls;
+        return extractWithRotationRetry(
+                bytes -> analyze(client, bytes, compartmentId), Files.readAllBytes(pdf), finder, Thread::sleep);
+    }
+
+    /**
+     * Tries each orientation in {@link #ROTATIONS} until one gives a date. A failed OCI call is
+     * retried after each wait in {@link #RETRY_WAITS_MS} when the error can be temporary
+     * (throttling, server or network errors); if it still fails, that orientation counts as
+     * "no date" and the next one is tried. {@code calls} counts every OCI request, retries included.
+     * When nothing is found, the result describes the original orientation.
+     */
+    static Extraction extractWithRotationRetry(Analyzer analyzer, byte[] original, DateFinder finder, Sleeper sleeper)
+            throws java.io.IOException {
+        int calls = 0;
+        List<String> errors = new ArrayList<>();
+        Extraction first = null;
+        for (int degrees : ROTATIONS) {
+            byte[] pdf = degrees == 0 ? original : PdfRotation.rotate(original, degrees);
+            AnalyzeDocumentResult result = null;
+            for (int attempt = 0; ; attempt++) {
+                calls++;
+                try {
+                    result = analyzer.analyze(pdf);
+                    break;
+                } catch (Exception e) {
+                    errors.add("rotation " + degrees + ", attempt " + (attempt + 1) + ": " + describe(e));
+                    if (attempt >= RETRY_WAITS_MS.length || !isRetryable(e)) {
+                        break;
+                    }
+                    try {
+                        sleeper.sleep(RETRY_WAITS_MS[attempt]);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            Extraction ex;
+            if (result != null) {
+                ex = extract(result, finder);
+            } else {
+                ex = new Extraction();
+                ex.source = "OCI error";
+            }
+            if (first == null) {
+                first = ex;
+            }
             if (ex.date.isPresent()) {
-                ex.source += " (after rotating " + degrees + " degrees)";
+                if (degrees != 0) {
+                    ex.source += " (after rotating " + degrees + " degrees)";
+                }
+                ex.calls = calls;
+                ex.errors = errors;
                 return ex;
+            }
+            if (Thread.currentThread().isInterrupted()) {
+                break;
             }
         }
         first.calls = calls;
+        first.errors = errors;
         return first; // nothing found; report what the original orientation gave
+    }
+
+    /** Throttling (429), server errors (5xx) and errors with no HTTP status (timeouts, network) can be temporary. */
+    static boolean isRetryable(Exception e) {
+        if (e instanceof com.oracle.bmc.model.BmcException b) {
+            int status = b.getStatusCode();
+            return status == 429 || status >= 500 || status <= 0;
+        }
+        return true;
+    }
+
+    private static String describe(Exception e) {
+        if (e instanceof com.oracle.bmc.model.BmcException b) {
+            return "HTTP " + b.getStatusCode() + " " + b.getServiceCode();
+        }
+        return e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
     }
 
     static AnalyzeDocumentResult analyze(AIServiceDocumentClient client, Path pdf, String compartmentId)
@@ -116,7 +194,10 @@ public final class ReceiptDateExtractor {
         Optional<LocalDate> date = Optional.empty();
         String source = "none";
         List<String> ocrLines = new ArrayList<>();
+        /** OCI requests made, retries included. */
         int calls;
+        /** OCI errors met along the way, one line each. */
+        List<String> errors = new ArrayList<>();
     }
 
     static Extraction extract(AnalyzeDocumentResult result, DateFinder finder) {

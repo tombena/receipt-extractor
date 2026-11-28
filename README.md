@@ -10,6 +10,7 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
   - `analyze` sends the PDF inline in one `analyzeDocument` call, using document type RECEIPT with key-value and text extraction.
   - `extract` reads the `TransactionDate` field and the OCR lines; `choose` returns the oldest purchase date in the OCR text and uses the model's date only when the text has none. The model's date can be a date that isn't printed, or the later of two purchase dates.
   - `extractWithRotationRetry` resends the PDF rotated 180, 90 and 270 degrees when no date is found. OCI can miss text on upside-down or sideways photos, and each retry costs one more transaction.
+    A failed OCI call is retried twice (after 1 s, then 3 s) when the error can be temporary: throttling (429), server errors (5xx) or network errors. Other errors, or a third failure, count as "no date" and the next rotation is tried. The OCI call sits behind the `Analyzer` interface so tests can script its answers.
 - `src/main/java/receipts/PdfRotation.java`: rotates a PDF's pages in memory with PDFBox, for the retries.
 - `src/main/java/receipts/DateFinder.java`: date parsing with no OCI dependency.
   - `find` returns the earliest plausible date across all OCR lines, skipping lines about unrelated dates (`member since`, `valid thru`, `return by` and similar).
@@ -17,14 +18,22 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
   - `findAll` returns every date in one line. It covers `11/26/26`, `11-26-2026`, `2026-11-26`, `Nov 26, 2026`, `NOV 26 '26` and `26 Nov 2026`.
   - Dates are read month first, US style. Dates in the future or before 2000 are rejected.
 - `src/test/java/receipts/DateFinderTest.java`: unit tests for `DateFinder`. They need no OCI access.
+- `src/test/java/receipts/ExtractorPathsTest.java`: every path through the rotation and retry logic, offline. OCI is replaced by scripted answers, and the test generates all 766 combinations of per-rotation outcomes (date found in several ways, nothing found, throttled, server errors, bad request) and checks the date, the call count, the rotation order and the waits.
+- `src/test/java/receipts/ReceiptDateExtractorChooseTest.java`: how the OCR dates and OCI's `TransactionDate` are combined on one call.
 - `src/test/java/receipts/ReceiptDateExtractorIT.java`: end-to-end tests on real receipts in `samples/`, including rotated and upside-down copies. They call OCI.
-- `src/main/java/receipts/gen/`: the synthetic receipt generator for model-based testing (see `docs/receipt-input-model.md`).
+- `src/main/java/receipts/gen/`: the synthetic receipt generator for model-based testing (see `docs/receipt-generator.md`).
   - `ReceiptCase` holds one value per model variable; `Pairwise` picks a small set of cases that still covers every pair of values.
   - `ContentGenerator` writes the receipt text with invented merchants and numbers, and its ground truth (expected date, every printed date and its role, items, amounts).
   - `ThermalRenderer` prints it like a thermal printer; `PhotoEffects` adds basic phone-photo effects (crumples, skew, light, blur, black-and-white filter, rotation).
   - `GenerateReceipts` writes image-only PDFs, JSON ground truth, PNG previews and an `expected-dates.csv`.
 - `src/test/java/receipts/gen/`: `GeneratedTextDateTest` feeds generated text straight to `DateFinder` (offline, no OCI); `PairwiseTest` checks the case selection.
 - `pom.xml`: the OCI SDK dependencies and the `exec:java` main class.
+
+## Model-based testing
+
+- `docs/receipt-input-model.md`: step 1, the variables and value ranges that describe realistic US receipts.
+- `docs/receipt-generator.md`: step 2, synthetic receipt PDFs with known answers, and what they found.
+- `docs/extractor-behavior-model.md`: step 3, the extractor's rotation and retry paths and how every one is tested.
 
 ## Prerequisites
 
