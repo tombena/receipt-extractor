@@ -27,6 +27,8 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
   - `ThermalRenderer` prints it like a thermal printer; `PhotoEffects` adds basic phone-photo effects (crumples, skew, light, blur, black-and-white filter, rotation).
   - `GenerateReceipts` writes image-only PDFs, JSON ground truth, PNG previews and an `expected-dates.csv`.
 - `src/test/java/receipts/gen/`: `GeneratedTextDateTest` feeds generated text straight to `DateFinder` (offline, no OCI); `PairwiseTest` checks the case selection.
+- `src/test/java/receipts/MetamorphicTextTest.java`: metamorphic checks on generated receipt text (reformat, noise, reorder, extra dates, date shift, OCR spacing), offline.
+- `src/main/java/receipts/meta/`: `ImageMorph` and `MorphReceipts` write changed copies of a receipt PDF (downscaled, blurred, dark, JPEG, skewed and more) with their expected dates, for OCI runs.
 - `pom.xml`: the OCI SDK dependencies and the `exec:java` main class.
 
 ## Model-based testing
@@ -34,6 +36,7 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
 - `docs/receipt-input-model.md`: step 1, the variables and value ranges that describe realistic US receipts.
 - `docs/receipt-generator.md`: step 2, synthetic receipt PDFs with known answers, and what they found.
 - `docs/extractor-behavior-model.md`: step 3, the extractor's rotation and retry paths and how every one is tested.
+- `docs/metamorphic-checks.md`: step 4, changes whose effect on the date is known, on text (offline) and on real receipt images (OCI).
 
 ## Prerequisites
 
@@ -85,6 +88,16 @@ mvn verify -DskipUTs -Dreceipts.dir=generated
 ```
 
 `GeneratedTextDateTest` runs in `mvn test` over every pairwise case. When it fails, its message lists the failures by variable value, which points at the cause.
+
+## Image checks
+
+Write 5 changed copies of a real receipt into `samples/morphs/` (git-ignored), with their expected dates, then run them through OCI:
+
+```bash
+mvn -q compile exec:java -Dexec.mainClass=receipts.meta.MorphReceipts \
+    -Dexec.args="--source=samples/receipt1.pdf --out=samples/morphs"
+mvn verify -DskipUTs -Dreceipts.dir=samples/morphs
+```
 
 ## Run
 

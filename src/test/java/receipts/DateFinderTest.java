@@ -82,4 +82,17 @@ class DateFinderTest {
                 find("Valid thru 11/01/2026", "Returns accepted until 11/08/2026", "10/09/2026").orElseThrow());
         assertTrue(find("Member since 03/12/2019").isEmpty());
     }
+
+    // Found by MetamorphicTextTest (step 4).
+    @Test
+    void timeBeforeMonthNameDateIsNotADay() {
+        assertEquals(LocalDate.of(2026, 7, 25), find("15:51:23  Jul 25, 2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 7, 25), find("7:15 PM 25-Jul-2026").orElseThrow());
+    }
+
+    @Test
+    void isoToleratesOcrSpaces() {
+        assertEquals(LocalDate.of(2026, 3, 27), find("2026 -03 -27 19:15").orElseThrow());
+        assertEquals(LocalDate.of(2026, 3, 27), find("2026- 03- 27").orElseThrow());
+    }
 }

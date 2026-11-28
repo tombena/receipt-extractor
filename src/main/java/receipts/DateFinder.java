@@ -27,8 +27,9 @@ public final class DateFinder {
 
     private static final LocalDate MIN_DATE = LocalDate.of(2000, 1, 1);
 
+    // OCR can insert a space around the hyphens (2026 -03 -27).
     private static final Pattern ISO =
-            Pattern.compile("\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b");
+            Pattern.compile("\\b(\\d{4}) ?- ?(\\d{1,2}) ?- ?(\\d{1,2})\\b");
 
     // Three numeric parts are required, so a card expiry like 12/28 never matches.
     // A single space is allowed around separators because OCR sometimes inserts one (11 /11/ 2026).
@@ -45,8 +46,9 @@ public final class DateFinder {
             Pattern.CASE_INSENSITIVE);
 
     // 26 Nov 2026  /  26-Nov-2026  /  26 November, 2026
+    // The day can't follow a colon or digit, so the seconds in "15:51:23  Jul 25, 2026" are not a day.
     private static final Pattern DAY_MONTH_YEAR = Pattern.compile(
-            "\\b(\\d{1,2})(?:st|nd|rd|th)?[\\s\\-]+" + MONTHS + ",?[\\s\\-]+(\\d{4}|\\d{2})\\b",
+            "(?<![:\\d])\\b(\\d{1,2})(?:st|nd|rd|th)?[\\s\\-]+" + MONTHS + ",?[\\s\\-]+(\\d{4}|\\d{2})\\b",
             Pattern.CASE_INSENSITIVE);
 
     public DateFinder() {
