@@ -26,7 +26,10 @@ the date.
   are paired by their position on the page, not by line order. Each line's polygon gives its
   reading direction, and their average gives the page's text direction, so this works at any
   rotation. Lines on the same row (within half a line height) are joined. Without positions, as
-  in the offline text tests, a price on its own line joins the label line above it.
+  in the offline text tests, a price on its own line joins the label line above it. On a tilted
+  photo the price column can sit half a row off its labels; rows that alternate label, price,
+  label, price are then paired, each price taking the label on the side with the smaller gaps. A
+  price OCI read upside down (`S9'h$`) is turned back into `$4.65`.
 
 - **Items** come from OCI's `Items` field (`ItemName`, `ItemQuantity`, `ItemPrice`,
   `ItemTotalPrice`). With no line total, it is unit price × quantity. With a quantity and no
@@ -35,8 +38,12 @@ the date.
   An item OCI gives no name takes the printed label on its row, or the row above when its row is
   a quantity line such as `2 @ 11.50`.
 - **Items OCI missed.** A priced row below OCI's first item and above the first subtotal, tax,
-  fee or total row is added as an item, with a note, unless it is already an item or a discount.
-  Its quantity and unit price come from `2 @ 11.50` or a quantity column.
+  fee, service charge or total row is added as an item, with a note, unless it is already an
+  item or a discount. Its quantity and unit price come from `2 @ 11.50` or a quantity column.
+  Nothing is added when OCI's items already equal a printed subtotal. Rows that are not added:
+  a rate line (`$2.45 @ 2.0%`), a label holding another amount, a negative amount without a
+  discount word (a modifier such as `($0.75)`), and a symbol-marked row repeating an item.
+  A row marked `*#` (`*#Food $26.50`) ends the items, for checks that print no Subtotal label.
 - **Discounts.** An OCI item named like a discount (`Coupon`, `Discount`, `Promo`, `Savings`,
   `Markdown`, `% off`) is made negative. A printed discount line that OCI did not list is added
   as a negative item, if it comes above the last printed subtotal and isn't a summary
@@ -59,7 +66,7 @@ the date.
 | `AmountsTest` | Reading amounts: `$`, thousands separators, the three negative styles, and things that are not amounts (times, dates, phone numbers, SKUs, reference numbers) | `mvn test` |
 | `ItemFinderTest` | One test per layout: balanced, unbalanced, misprinted 0.00, only 0.00, subtotal not printed, OCI subtotal not printed, discounts from OCI and from OCR, savings summary, quantity and unit price | `mvn test` |
 | `GeneratedTextItemsTest` | All 85 pairwise generated cases × 5 seeds (425 receipts), with three simulated OCI answers. One reads everything. One misses the discount and the subtotal. One leaves out an item and the first item's name. In the last two, the OCR text has to supply what is missing. Item names are checked too. | `mvn test` |
-| `RealCapturesTest` | OCI responses saved from the real receipts by `DumpOciResult`, checked against `real-samples/expected-items.csv`. Offline, skipped on a fresh clone. | `mvn test` |
+| `RealCapturesTest` | OCI responses saved from the real receipts by `DumpOciResult`, checked against `real-samples/expected-items.csv` and `expected-dates.csv`. Offline, skipped on a fresh clone. | `mvn test` |
 | `ReceiptDateExtractorIT` | Real or generated PDFs through OCI, checked against `expected-items.csv` in the same folder. Each PDF is sent once per run, shared with the date test. | OCI |
 
 The generator has three new model variables for this (see `docs/receipt-generator.md`):
@@ -86,13 +93,21 @@ items wins" failed 300.
   had 4 items, one of them a -8.00 discount. The fixes were rows by position, names from the
   printed row, and adding items OCI missed. The saved response is now an offline test.
 - **Side effect:** the new generator cases exposed a date bug (bug 10 in `bugs-seen-so-far.md`).
+- **Real receipts 4 to 19 (2026-11-29, OCI):** 16 more restaurant, café and store receipts. The
+  first run failed 6: one date and 5 item counts. Four item failures came from the added-items
+  step being too eager (modifier prices, a tax-rate line, summary lines on checks with no
+  Subtotal label); one from a price column half a row off its labels with a price read upside
+  down; the date from a date split into two overlapping OCR pieces (bugs 11 to 15). After the
+  fixes, all 19 saved responses give the expected items and dates offline. Two hotel checks
+  print no subtotal, so they are `INCOMPLETE` by design; a printed `Delivery Charge` line counts
+  as an item (owner's choice).
 
 ## 5. Known limits
 
 - **Missed items are found only after OCI's first item.** If OCI misses the first item, or
   returns no `Items` field at all, nothing finds it. With a printed subtotal the check then says
   `UNBALANCED`; without one it says `INCOMPLETE` and the missing item goes unnoticed.
-- **OCI discount behavior is untested.** None of the 3 real receipts has a discount, so it is
+- **OCI discount behavior is untested.** None of the 19 real receipts has a discount, so it is
   still unknown whether OCI lists discounts as items, with what sign, or not at all. Both cases
   are handled, but only simulated so far.
 - **Modifiers.** A priced modifier line (`Add Bacon 2.00`) counts as an item only if OCI lists

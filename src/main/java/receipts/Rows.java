@@ -63,7 +63,9 @@ final class Rows {
             cy /= v.size();
             double height = Math.abs((v.get(3).getX() - v.get(0).getX()) * downX
                     + (v.get(3).getY() - v.get(0).getY()) * downY);
-            placed.add(new Placed(line.getText(), cx * dirX + cy * dirY, cx * downX + cy * downY, height));
+            boolean reversed = (v.get(1).getX() - v.get(0).getX()) * dirX + (v.get(1).getY() - v.get(0).getY()) * dirY < 0;
+            String text = reversed ? unflip(line.getText()) : line.getText();
+            placed.add(new Placed(text, cx * dirX + cy * dirY, cx * downX + cy * downY, height));
         }
         placed.sort(Comparator.comparingDouble(Placed::down));
 
@@ -83,6 +85,7 @@ final class Rows {
             groups.add(group);
         }
 
+        groups = pairShiftedColumn(groups);
         List<Row> rows = new ArrayList<>();
         for (List<Placed> group : groups) {
             group.sort(Comparator.comparingDouble(Placed::along));
@@ -93,6 +96,170 @@ final class Rows {
             rows.add(row(text.toString(), rows.size()));
         }
         return Optional.of(rows);
+    }
+
+    /**
+     * On a tilted or curled photo the price column can sit half a row above or below its labels, so
+     * each label and each price lands in a row of its own: label, price, label, price. Within such a
+     * run (two pairs or more, strictly alternating), each price joins the label on the side where the
+     * gaps are smaller on average.
+     */
+    private static List<List<Placed>> pairShiftedColumn(List<List<Placed>> groups) {
+        List<List<Placed>> out = new ArrayList<>();
+        int i = 0;
+        while (i < groups.size()) {
+            int end = i;
+            while (end + 1 < groups.size() && kind(groups.get(end)) != 0
+                    && kind(groups.get(end + 1)) == -kind(groups.get(end))) {
+                end++;
+            }
+            int length = end - i + 1;
+            if (kind(groups.get(i)) == 0 || length < 4) {
+                out.add(groups.get(i));
+                i++;
+                continue;
+            }
+            List<List<Placed>> run = groups.subList(i, end + 1);
+            // Option A: a price joins the label below it. Option B: the label above it.
+            double gapBelow = meanGap(run, 1);
+            double gapAbove = meanGap(run, -1);
+            int priceToLabel = gapBelow <= gapAbove ? 1 : -1;
+            boolean[] done = new boolean[run.size()];
+            List<List<Placed>> merged = new ArrayList<>();
+            for (int k = 0; k < run.size(); k++) {
+                if (done[k]) {
+                    continue;
+                }
+                int partner = kind(run.get(k)) == 1 ? k + priceToLabel : k - priceToLabel;
+                if (partner > k && partner < run.size() && !done[partner]) {
+                    List<Placed> both = new ArrayList<>(run.get(k));
+                    both.addAll(run.get(partner));
+                    merged.add(both);
+                    done[partner] = true;
+                } else {
+                    merged.add(run.get(k));
+                }
+                done[k] = true;
+            }
+            out.addAll(merged);
+            i = end + 1;
+        }
+        return out;
+    }
+
+    /** 1 for a row holding only an amount, -1 for a row with text and no amount, 0 otherwise. */
+    private static int kind(List<Placed> group) {
+        String text = String.join("  ", group.stream().map(Placed::text).toList());
+        if (Amounts.isOnlyAmount(text)) {
+            return 1;
+        }
+        return text.isBlank() || Amounts.last(text).isPresent() ? 0 : -1;
+    }
+
+    /** Mean distance from each price row to its neighbour label row on one side (1 below, -1 above). */
+    private static double meanGap(List<List<Placed>> run, int side) {
+        double sum = 0;
+        int n = 0;
+        for (int k = 0; k < run.size(); k++) {
+            int partner = k + side;
+            if (kind(run.get(k)) == 1 && partner >= 0 && partner < run.size()) {
+                sum += Math.abs(run.get(partner).get(0).down() - run.get(k).get(0).down());
+                n++;
+            }
+        }
+        return n == 0 ? Double.MAX_VALUE : sum / n;
+    }
+
+    /**
+     * Text OCI read upside down, as on a curled corner: "S9'h$" is "$4.65" turned 180 degrees. Only an
+     * amount is turned back, since digits are the only glyphs that can be read both ways; other text is
+     * kept as it is.
+     */
+    static String unflip(String text) {
+        StringBuilder out = new StringBuilder();
+        for (int k = text.length() - 1; k >= 0; k--) {
+            char c = text.charAt(k);
+            int at = "0125689$'.,ELhSZ".indexOf(c);
+            out.append(at < 0 ? c : "0125986$.''37452".charAt(at));
+        }
+        String turned = out.toString();
+        return Amounts.isOnlyAmount(turned) ? turned : text;
+    }
+
+    /**
+     * Text OCI split into two overlapping lines on one row, joined back. On a creased photo OCI can read
+     * "4/2/27" as "4/2" and "2/27", the second box starting inside the first; the shared characters
+     * ("2") are kept once, giving "4/2/27". Only lines whose boxes overlap along the row are joined.
+     */
+    static List<String> overlapJoins(List<Line> lines) {
+        List<String> out = new ArrayList<>();
+        if (lines == null || lines.size() < 2) {
+            return out;
+        }
+        double dirX = 0;
+        double dirY = 0;
+        for (Line line : lines) {
+            List<NormalizedVertex> v = vertices(line);
+            if (v == null) {
+                return out;
+            }
+            dirX += v.get(1).getX() - v.get(0).getX();
+            dirY += v.get(1).getY() - v.get(0).getY();
+        }
+        double len = Math.hypot(dirX, dirY);
+        if (len == 0) {
+            return out;
+        }
+        dirX /= len;
+        dirY /= len;
+        double downX = -dirY;
+        double downY = dirX;
+        int n = lines.size();
+        double[] start = new double[n];
+        double[] end = new double[n];
+        double[] mid = new double[n];
+        double[] height = new double[n];
+        for (int i = 0; i < n; i++) {
+            List<NormalizedVertex> v = vertices(lines.get(i));
+            start[i] = Double.MAX_VALUE;
+            end[i] = -Double.MAX_VALUE;
+            double lo = Double.MAX_VALUE;
+            double hi = -Double.MAX_VALUE;
+            for (NormalizedVertex p : v) {
+                double along = p.getX() * dirX + p.getY() * dirY;
+                double down = p.getX() * downX + p.getY() * downY;
+                start[i] = Math.min(start[i], along);
+                end[i] = Math.max(end[i], along);
+                lo = Math.min(lo, down);
+                hi = Math.max(hi, down);
+            }
+            mid[i] = (lo + hi) / 2;
+            height[i] = hi - lo;
+        }
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                boolean sameRow = Math.abs(mid[i] - mid[j]) <= 0.5 * Math.max(height[i], height[j]);
+                boolean overlaps = start[i] < start[j] && start[j] < end[i] && end[i] < end[j];
+                if (i == j || !sameRow || !overlaps) {
+                    continue;
+                }
+                String left = lines.get(i).getText().strip();
+                String right = lines.get(j).getText().strip();
+                for (int k = Math.min(left.length(), right.length()) - 1; k >= 1; k--) {
+                    if (left.endsWith(right.substring(0, k))) {
+                        out.add(left + right.substring(k));
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<NormalizedVertex> vertices(Line line) {
+        List<NormalizedVertex> v = line.getBoundingPolygon() == null ? null
+                : line.getBoundingPolygon().getNormalizedVertices();
+        return v == null || v.size() < 4 || line.getText() == null ? null : v;
     }
 
     /**

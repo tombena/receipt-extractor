@@ -78,7 +78,10 @@ final class ItemFinder {
             Pattern.compile("(?i)\\b(discounts?|disc|coupons?|promo|promotion|savings?|markdown)\\b|%\\s*off\\b");
     /** Rows that end the item list: subtotal, tax, total, balance. */
     private static final Pattern SUMMARY_LABEL =
-            Pattern.compile("(?i)sub[\\s-]?total|\\btax(es)?\\b|\\btotal\\b|balance|amount due|\\bfee\\b|surcharge|gratuity|\\btip\\b");
+            Pattern.compile("(?i)sub[\\s-]?total|\\btax(es)?\\b|\\btotal\\b|balance|amount due|\\bfee\\b|surcharge|gratuity|\\btip\\b"
+                    + "|service charge");
+    /** A tax or service rate printed beside its base: "$3.21 @ 1.0%". */
+    private static final Pattern RATE = Pattern.compile("@\\s*\\d{1,2}(\\.\\d+)?\\s*%");
     /** Discount summaries that repeat amounts already counted, or that come after the subtotal. */
     private static final Pattern DISCOUNT_SUMMARY = Pattern.compile("(?i)total|you saved|sub[\\s-]?total");
 
@@ -205,10 +208,27 @@ final class ItemFinder {
         }
 
         // Priced rows OCI missed, between its first item and the first subtotal, tax or total row.
+        // Skipped when OCI's items already equal a printed subtotal: then nothing is missing, and the
+        // other priced rows are modifiers or summaries.
         int firstItemRow = placed.stream().mapToInt(Placed::row).min().orElse(Integer.MAX_VALUE);
+        BigDecimal ociSum = placed.stream().map(pl -> pl.item().lineTotal()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        boolean ociBalances = !placed.isEmpty() && candidates.stream().anyMatch(c -> c.compareTo(ociSum) == 0);
         for (Row r : priced) {
+            if (ociBalances) {
+                break;
+            }
             if (r.index() <= firstItemRow || r.index() >= firstSummaryRow || usedRows.contains(r.index())
                     || r.amount().signum() == 0 || DISCOUNT_SUMMARY.matcher(r.label()).find()) {
+                continue;
+            }
+            if (endsTheItems(r)) {
+                break;
+            }
+            if (repeatsAnItem(r, placed)
+                    || RATE.matcher(r.label()).find()
+                    || (!Amounts.findAll(r.label()).isEmpty() && !QTY_AT_PRICE.matcher(r.label()).find())
+                    || (r.amount().signum() < 0 && !DISCOUNT_LABEL.matcher(r.label()).find())) {
+                // A repeated item, a rate line, a line that repeats another amount, or a modifier price such as "($1.00)".
                 continue;
             }
             ReceiptItem missed = fromRow(r, rows);
@@ -230,6 +250,31 @@ final class ItemFinder {
     }
 
     private record Placed(ReceiptItem item, int row) {
+    }
+
+    /** Summary lines some tills mark with symbols: "*#Food $27.00", "*#Delivery Charge $5.00". */
+    private static final Pattern MARKED_SUMMARY = Pattern.compile("^\\s*[*#]{2,}");
+
+    /**
+     * True when the row starts the summary below the items, marked like {@link #MARKED_SUMMARY}. A row
+     * equal to the sum of the items above is not taken as a summary: item prices add up to each other
+     * too often ("2.99", "3.00", then "5.99").
+     */
+    private static boolean endsTheItems(Row r) {
+        return MARKED_SUMMARY.matcher(r.label()).find();
+    }
+
+    /**
+     * True when a symbol-marked row repeats an item already found, by name and amount ("*#Delivery
+     * Charge" under "Delivery Charge"). Unmarked repeats are kept: two of the same item is common.
+     */
+    private static boolean repeatsAnItem(Row r, List<Placed> placed) {
+        String label = r.label().replaceAll("^[^\\p{L}\\d]+", "").strip();
+        if (label.equals(r.label().strip())) {
+            return false;
+        }
+        return placed.stream().anyMatch(pl -> pl.item().name().equalsIgnoreCase(label)
+                && pl.item().lineTotal().compareTo(r.amount()) == 0);
     }
 
     /** "2 @ 11.50" or "2 x 11.50": a quantity line printed under the item's name. */

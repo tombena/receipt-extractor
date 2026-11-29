@@ -29,7 +29,8 @@ import org.junit.jupiter.api.TestFactory;
  * Items and subtotal are checked against {@code expected-items.csv} in the same folder, when it exists.
  * Each PDF is sent to OCI once per run: before the tests, every PDF named in either file is run
  * in parallel (up to {@code -Dreceipts.concurrency}, default 4), and the date and items tests check
- * the stored results. Output stays in file order, however the OCI calls finish.
+ * the stored results. A progress line prints as each receipt finishes; the tests' own lines then
+ * follow in file order, however the OCI calls finished.
  */
 class ReceiptDateExtractorIT {
 
@@ -69,8 +70,10 @@ class ReceiptDateExtractorIT {
         }
         List<Path> pdfs = names.stream().map(receiptsDir::resolve).filter(Files::exists).toList();
         int concurrency = BatchExtractor.concurrency();
+        System.out.printf("Running %d receipts through OCI, up to %d at once%n", pdfs.size(), concurrency);
         long start = System.nanoTime();
-        for (BatchExtractor.Result r : BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId))) {
+        for (BatchExtractor.Result r : BatchExtractor.run(pdfs, concurrency,
+                BatchExtractor.oci(client, compartmentId), BatchExtractor.printTo(System.out))) {
             RESULTS.put(r.pdf().toString(), r);
         }
         System.out.printf("Ran %d receipts through OCI in %.1f s, up to %d at once%n",

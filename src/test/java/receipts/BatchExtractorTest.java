@@ -137,6 +137,73 @@ class BatchExtractorTest {
     }
 
     @Test
+    void progressReportsEachReceiptOnceAsItFinishesWithoutOverlap() throws Exception {
+        List<Path> pdfs = receipts(12);
+        AtomicInteger reporting = new AtomicInteger();
+        AtomicInteger maxReporting = new AtomicInteger();
+        List<Integer> counters = Collections.synchronizedList(new ArrayList<>());
+        List<Path> reported = Collections.synchronizedList(new ArrayList<>());
+        List<BatchExtractor.Result> results = BatchExtractor.run(pdfs, 4, pdf -> {
+            int i = pdfs.indexOf(pdf);
+            Thread.sleep((12 - i) * 4L); // later receipts finish first
+            if (i == 5) {
+                throw new IOException("unreadable PDF");
+            }
+            return tagged(pdf);
+        }, (done, total, r, ms) -> {
+            maxReporting.accumulateAndGet(reporting.incrementAndGet(), Math::max);
+            try {
+                Thread.sleep(1); // widen the window for an overlap
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            assertEquals(12, total);
+            assertTrue(ms >= 0);
+            counters.add(done);
+            reported.add(r.pdf());
+            reporting.decrementAndGet();
+        });
+        // every report happened before run returned, one at a time, counting 1..12
+        assertEquals(1, maxReporting.get());
+        List<Integer> expected = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            expected.add(i);
+        }
+        assertEquals(expected, counters);
+        assertEquals(new java.util.HashSet<>(pdfs), new java.util.HashSet<>(reported), "each receipt once, failed one too");
+        assertEquals(12, reported.size());
+        assertFalse(reported.equals(pdfs), "reports follow completion order, not input order");
+        // the returned results still keep input order
+        for (int i = 0; i < 12; i++) {
+            assertEquals(pdfs.get(i), results.get(i).pdf());
+        }
+        assertFalse(results.get(5).ok());
+    }
+
+    @Test
+    void aBrokenProgressReportDoesNotLoseResults() throws Exception {
+        List<BatchExtractor.Result> results = BatchExtractor.run(receipts(3), 2, BatchExtractorTest::tagged,
+                (done, total, r, ms) -> {
+                    throw new IllegalStateException("console gone");
+                });
+        assertEquals(3, results.size());
+        results.forEach(r -> assertTrue(r.ok()));
+    }
+
+    @Test
+    void progressLineShowsCounterTimeFileAndOutcome() {
+        ReceiptDateExtractor.Extraction ex = new ReceiptDateExtractor.Extraction();
+        ex.date = java.util.Optional.of(java.time.LocalDate.of(2026, 1, 15));
+        ex.calls = 2;
+        String ok = BatchExtractor.progressLine(3, 12,
+                new BatchExtractor.Result(Path.of("dir/receipt1.pdf"), ex, null), 12_345);
+        assertEquals("[ 3/12]   12.3 s  receipt1.pdf  date=2026-01-15 calls=2 check=" + ex.items.check, ok);
+        String failed = BatchExtractor.progressLine(7, 9,
+                new BatchExtractor.Result(Path.of("b.pdf"), null, new IOException("unreadable")), 500);
+        assertEquals("[7/9]    0.5 s  b.pdf  FAILED: java.io.IOException: unreadable", failed);
+    }
+
+    @Test
     void concurrencyComesFromThePropertyOrDefaultsToFour() {
         assertEquals(4, BatchExtractor.parseConcurrency(null));
         assertEquals(4, BatchExtractor.parseConcurrency(" "));

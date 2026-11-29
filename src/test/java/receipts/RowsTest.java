@@ -52,6 +52,49 @@ class RowsTest {
         assertEquals(List.of(new Row("Tea", new BigDecimal("3.40"), 0), new Row("Subtotal", new BigDecimal("3.40"), 1)), rows);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 90, 180, 270})
+    void priceColumnHalfARowAboveItsLabelsIsStillPaired(int degrees) {
+        // A tilted photo: each price sits 0.02 above its label, more than half a line height.
+        List<Line> lines = new ArrayList<>();
+        lines.add(line("Ordered:", 0.1, 0.15, 0.3, 0.18, degrees));
+        for (int r = 0; r < PAGE.length; r++) {
+            double top = 0.2 + r * 0.05;
+            lines.add(line(PAGE[r][0], 0.1, top, 0.5, top + 0.03, degrees));
+            lines.add(line(PAGE[r][1], 0.7, top - 0.02, 0.9, top + 0.01, degrees));
+        }
+        List<Row> rows = Rows.fromGeometry(lines).orElseThrow();
+        assertEquals(5, rows.size(), rows.toString());
+        assertEquals(new Row("Ordered", null, 0), rows.get(0));
+        assertEquals(new Row("Pork Belly Bowl", new BigDecimal("18.75"), 1), rows.get(1));
+        assertEquals(new Row("Subtotal", new BigDecimal("21.15"), 4), rows.get(4));
+    }
+
+    @org.junit.jupiter.api.Test
+    void amountReadUpsideDownIsTurnedBack() {
+        assertEquals("$4.65", Rows.unflip("S9'h$"));
+        assertEquals("$3.70", Rows.unflip("0L'E$"));
+        assertEquals("ollǝH", Rows.unflip("ollǝH"), "text that is not an amount is kept");
+        // A price whose box runs right to left, as OCI gives a word it read upside down.
+        Line flipped = Line.builder().text("S9'h$").boundingPolygon(BoundingPolygon.builder().normalizedVertices(List.of(
+                NormalizedVertex.builder().x(0.9).y(0.23).build(), NormalizedVertex.builder().x(0.7).y(0.23).build(),
+                NormalizedVertex.builder().x(0.7).y(0.2).build(), NormalizedVertex.builder().x(0.9).y(0.2).build())).build())
+                .build();
+        List<Row> rows = Rows.fromGeometry(List.of(line("Lemonade", 0.1, 0.2, 0.5, 0.23, 0), flipped,
+                line("Iced Tea", 0.1, 0.25, 0.5, 0.28, 0), line("2.10", 0.7, 0.25, 0.9, 0.28, 0))).orElseThrow();
+        assertEquals(new Row("Lemonade", new BigDecimal("4.65"), 0), rows.get(0));
+    }
+
+    @org.junit.jupiter.api.Test
+    void textSplitIntoTwoOverlappingLinesIsJoined() {
+        List<Line> lines = List.of(line("Check #12", 0.1, 0.3, 0.3, 0.32, 0),
+                line("4/2", 0.60, 0.3, 0.67, 0.32, 0), line("2/27", 0.65, 0.3, 0.73, 0.32, 0),
+                line("9:15 AM", 0.75, 0.3, 0.9, 0.32, 0));
+        assertEquals(List.of("4/2/27"), Rows.overlapJoins(lines));
+        assertEquals(List.of(), Rows.overlapJoins(List.of(line("4/2", 0.60, 0.3, 0.67, 0.32, 0),
+                line("2/27", 0.70, 0.3, 0.78, 0.32, 0))), "boxes that do not overlap are not joined");
+    }
+
     /**
      * A line on an upright page from (x1, y1) to (x2, y2), photographed rotated clockwise by {@code degrees}.
      * Vertices start at the text's top-left and follow the reading direction, as OCI returns them.

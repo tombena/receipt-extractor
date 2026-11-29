@@ -1,7 +1,7 @@
 # Bugs seen so far
 
-Every case so far where the extractor did not return the correct purchase date, what caused
-it and how it was fixed. Most recent last. Real receipts are described only in general terms;
+Every case so far where the extractor did not return the correct purchase date, or (from bug 11)
+the correct items, what caused it and how it was fixed. Most recent last. Real receipts are described only in general terms;
 the examples use made-up values.
 
 | # | Found | How it was found | Symptom | Fixed in |
@@ -16,6 +16,11 @@ the examples use made-up values.
 | 8 | 2026-11-28 | Metamorphic checks (offline) | The seconds of a time were read as the day | `3a60ef7` |
 | 9 | 2026-11-28 | Metamorphic checks (offline) | ISO dates with OCR spaces were not read | `3a60ef7` |
 | 10 | 2026-11-28 | Metamorphic checks (offline), new generator cases | A number before a `Mon DD, YYYY` date was read as the day | not committed yet |
+| 11 | 2026-11-29 | Real receipts (OCI) | Modifier prices such as `($1.00)` were added as discounts | not committed yet |
+| 12 | 2026-11-29 | Real receipts (OCI) | A tax-rate line was added as an item | not committed yet |
+| 13 | 2026-11-29 | Real receipts (OCI) | With no Subtotal label, summary lines and a service charge were added as items | not committed yet |
+| 14 | 2026-11-29 | Real receipts (OCI) | A price column half a row off its labels, and a price read upside down, lost an item | not committed yet |
+| 15 | 2026-11-29 | Real receipts (OCI) | A date OCR split into two overlapping pieces was not read, and a yearless `TransactionDate` won | not committed yet |
 
 ---
 
@@ -133,6 +138,80 @@ number as the day, and the day as a two-digit year.
 
 **Fix:** a day-month-year match is skipped when its month starts a month-day-year date.
 Unit test: `numberBeforeAMonthDayDateIsNotADay`.
+
+---
+
+## 11. Modifier prices were added as discounts
+
+**Seen on:** a real bakery receipt. Each item is followed by an informational topping line such
+as `Walnut Crumble ($0.75)` whose price is already inside the item's price.
+
+**Cause:** the step that adds priced rows OCI missed read `($0.75)` as a negative amount and
+added it as an item, so the sum fell short of the subtotal.
+
+**Fix:** nothing is added when OCI's items already equal a printed subtotal, and a negative
+amount is added only when its label reads like a discount. Unit tests:
+`modifierPricesInParenthesesAreNotDiscounts`, `negativeModifierIsNotAddedEvenWhenItemsDoNotBalance`.
+
+---
+
+## 12. A tax-rate line was added as an item
+
+**Seen on:** a real store receipt with no subtotal, whose tax line prints its base and rate as
+`$2.45 @ 2.0%   0.05` (made-up values), with the word Tax in another column.
+
+**Cause:** the label holds no summary word, so the row looked like an item OCI missed.
+
+**Fix:** a row whose label holds a rate (`@ 2.0%`) or another amount (other than a `2 @ 3.25`
+quantity line) is not added. Unit test: `taxRateLineIsNotAnItem`.
+
+---
+
+## 13. With no Subtotal label, summary lines were added as items
+
+**Seen on:** two real hotel room-service checks. They print no `Subtotal`; below the items come
+`*#Food $26.50`, `*#Delivery Charge $4.00` (repeating the delivery charge item) and
+`20% Room Service Charge` (made-up values).
+
+**Cause:** the added-items step stops at the first subtotal, tax or total row, which here comes
+after all three summary lines.
+
+**Fix:** a row starting with two or more `*`/`#` marks ends the items, a marked row repeating an
+item is skipped, and `service charge` ends the items. A row equal to the sum of the items above
+was tried as a running-total signal and dropped: generated receipts showed that item prices add
+up to each other too often (`2.99 + 3.00 = 5.99`). Unit tests: `runningTotalEndsTheItemList`,
+`missedItemEqualToTheItemsAboveIsStillAnItem`.
+
+---
+
+## 14. A shifted price column and an upside-down price lost an item
+
+**Seen on:** a real, slightly tilted bakery receipt. Every price sits about half a row above its
+label, and OCI read one price on a curled spot upside down: `S9'h$` for `$4.65` (made-up value).
+
+**Cause:** with the offset, each label and each price formed a row of its own, so the price
+OCI missed had no label next to it; and `S9'h$` is not an amount. The sum fell short.
+
+**Fix:** rows that strictly alternate label, price, label, price (two pairs or more) are
+paired, each price joining the label on the side with the smaller gaps. A line whose box runs
+against the page's reading direction is turned back (`E`→`3`, `'`→`.`, `6`↔`9` and so on)
+when that gives an amount. Unit tests: `priceColumnHalfARowAboveItsLabelsIsStillPaired`,
+`amountReadUpsideDownIsTurnedBack`.
+
+---
+
+## 15. A date split into two overlapping pieces was not read
+
+**Seen on:** a real, creased café receipt printing a `M/D/YY` date (made-up example:
+`4/2/27`). OCI's OCR returned `4/2` and `2/27` as two lines whose boxes overlap, and its
+`TransactionDate` was `2/27`, with no year.
+
+**Cause:** neither piece is a full date, so no date was found in the OCR text and the
+extractor fell back to OCI's `TransactionDate`, a wrong date.
+
+**Fix:** two lines on the same row whose boxes overlap are joined, keeping the shared
+characters once (`4/2` + `2/27` = `4/2/27`), and the joined text is searched for dates too.
+Unit test: `textSplitIntoTwoOverlappingLinesIsJoined`.
 
 ---
 

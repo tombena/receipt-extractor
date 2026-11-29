@@ -227,4 +227,62 @@ class ItemFinderTest {
                 List.of("Burger 12.00", "Total 12.96", "VISA 12.96", "18% $ 2.16", "Change 0.00"));
         assertEquals(1, r.items.size());
     }
+
+    @Test
+    void modifierPricesInParenthesesAreNotDiscounts() {
+        // A bakery shape (made-up values): each item lists a priced topping already inside its price.
+        Items r = ItemFinder.find(List.of(item("Honey Cake", "6.40"), item(null, "6.40")), List.of("12.80"),
+                List.of("Honey Cake 6.40", "  Walnut Crumble ($0.75)", "Rose Tart 6.40", "  Walnut Crumble ($2.25)",
+                        "Subtotal 12.80", "Tax 0.77"));
+        assertEquals(2, r.items.size());
+        assertEquals(Check.BALANCED, r.check);
+    }
+
+    @Test
+    void negativeModifierIsNotAddedEvenWhenItemsDoNotBalance() {
+        Items r = ItemFinder.find(List.of(item("Honey Cake", "6.40")), List.of(),
+                List.of("Honey Cake 6.40", "  Walnut Crumble ($0.75)", "Rose Tart 6.40", "Subtotal 12.80"));
+        assertEquals(List.of("Honey Cake", "Rose Tart"), r.items.stream().map(ReceiptItem::name).toList());
+        assertEquals(Check.BALANCED, r.check);
+    }
+
+    @Test
+    void taxRateLineIsNotAnItem() {
+        // No subtotal printed; the tax line repeats the item amount and the rate.
+        Items r = ItemFinder.find(List.of(item("Sparkling Water", "2.45")), List.of(),
+                List.of("0049  Sparkling Water 2.45", "$2.45 @ 2.0% 0.05", "Total 2.50"));
+        assertEquals(1, r.items.size());
+        assertEquals(Check.INCOMPLETE, r.check);
+    }
+
+    @Test
+    void runningTotalEndsTheItemList() {
+        // Room-service shape (made-up values): no Subtotal label, a "Food" running total, the delivery
+        // charge repeated in the summary and a percentage service charge.
+        Items r = ItemFinder.find(
+                List.of(item("Omelette", "16.00"), item("Latte", "4.50"), item("Juice", "6.00")), List.of(),
+                List.of("Omelette 16.00", "Latte 4.50", "Juice 6.00", "Delivery Charge 4.00",
+                        "*#Food $26.50", "*#Delivery Charge $4.00", "20% Room Service Charge 5.30", "Tax 2.10"));
+        assertEquals(List.of("Omelette", "Latte", "Juice", "Delivery Charge"),
+                r.items.stream().map(ReceiptItem::name).toList());
+        assertEquals(d("30.50"), r.itemsSum);
+        assertEquals(Check.INCOMPLETE, r.check);
+    }
+
+    @Test
+    void quantityLineWithItsOwnAmountIsStillRecovered() {
+        Items r = ItemFinder.find(List.of(item("Burger", "12.00")), List.of(),
+                List.of("Burger 12.00", "Taco", "  2 @ 3.25   6.50", "Subtotal 18.50"));
+        assertEquals(2, r.items.size());
+        assertEquals(Check.BALANCED, r.check);
+    }
+
+    @Test
+    void missedItemEqualToTheItemsAboveIsStillAnItem() {
+        // 2.50 + 1.75 = 4.25: a price can equal the sum of earlier ones, so that alone does not end the items.
+        Items r = ItemFinder.find(List.of(item("Bagel", "2.50"), item("Coffee", "1.75")), List.of(),
+                List.of("Bagel 2.50", "Coffee 1.75", "Fruit Cup 4.25", "Coffee 1.75", "Subtotal 10.25"));
+        assertEquals(4, r.items.size());
+        assertEquals(Check.BALANCED, r.check);
+    }
 }

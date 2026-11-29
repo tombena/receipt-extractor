@@ -269,6 +269,8 @@ public final class ReceiptDateExtractor {
         Optional<LocalDate> date = Optional.empty();
         String source = "none";
         List<String> ocrLines = new ArrayList<>();
+        /** OCR lines OCI split in two and {@link Rows#overlapJoins} joined back; searched for dates only. */
+        List<String> joinedLines = new ArrayList<>();
         /** OCI requests made, retries included. */
         int calls;
         /** OCI errors met along the way, one line each. */
@@ -297,6 +299,7 @@ public final class ReceiptDateExtractor {
                     for (Line line : page.getLines()) {
                         lines.add(line.getText());
                     }
+                    ex.joinedLines.addAll(Rows.overlapJoins(page.getLines()));
                 }
             }
         }
@@ -313,7 +316,9 @@ public final class ReceiptDateExtractor {
      * model's date is used only when the OCR text has no date.
      */
     static void choose(Extraction ex, DateFinder finder) {
-        List<LocalDate> printed = finder.purchaseDates(ex.ocrLines);
+        List<String> searched = new ArrayList<>(ex.ocrLines);
+        searched.addAll(ex.joinedLines);
+        List<LocalDate> printed = finder.purchaseDates(searched);
         Optional<LocalDate> oldest = printed.stream().min(LocalDate::compareTo);
         if (oldest.isPresent()) {
             ex.date = oldest;
