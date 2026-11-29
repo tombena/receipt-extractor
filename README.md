@@ -1,8 +1,28 @@
 # receipt-extractor
 
-Extracts the transaction date, the items and the subtotal from US restaurant and store receipt PDFs with OCI Document Understanding.
-It returns the oldest purchase date printed in the OCR text, cross-checked against the receipt model's `TransactionDate` field, which is used alone only when the OCR text has no date.
-It returns every item with its amount (discounts as negative items) and the subtotal, and flags whether the items add up to the subtotal: `BALANCED`, `UNBALANCED` (with the gap) or `INCOMPLETE`. See `docs/items-and-subtotal.md`.
+Take restaurant receipts (phone photo PDF) and extract their contents (date, items, subtotal) using OCI Document Understanding API.
+
+Here's the approach using model-based testing:
+
+- Generator: Generate receipts based on a model. Receipt is a phone photo PDF, contains merchant, items with price, subtotal and a date (multiple possible formats). It can be rotated and contain noise (crumpled, color change, decoy dates).
+    - PDF receipt
+    - (PNG preview)
+    - JSON listing all the fields
+- Metamorpher: Alter existing real receipts (blur, dark, skew, noise, move dates).
+- Extractor: Extract text from receipts (date, items, subtotal)
+    - call OCI Document Understanding API to extract text
+    - look for date in all the extracted text
+        - skip unrelated lines (‘member since’, ‘expires’…)
+        - look for given US date shapes (ISO (2026-03-04), numbers (03/04/2026, 3-4-26, 03.04.26), month first (Mar 4, 2026 or MAR 04 '26), and day first (4 Mar 2026 or 04-Mar-2026)
+        - ignore dates before 2000
+        - if 2 dates found, use the oldest
+    - use date guessed by OCI otherwise
+    - if it doesn’t work, rotate the document (180, 90, 270 degrees) and keep trying
+    - extract items from the successful call. Price is on the same row as item or on the following line.
+    - check if subtotal is equal to the sum of items (balanced, unbalanced or incomplete)
+- Testing
+    - compare extractor output with the answers (JSON files)
+    - offline tests with scripted answers (API errors, no date, date found vs OCI date)
 
 ## Code
 
@@ -40,13 +60,7 @@ It returns every item with its amount (discounts as negative items) and the subt
 - `src/main/java/receipts/meta/`: `ImageMorph` and `MorphReceipts` write changed copies of a receipt PDF (downscaled, blurred, dark, JPEG, skewed and more) with their expected dates, for OCI runs.
 - `pom.xml`: the OCI SDK dependencies and the `exec:java` main class.
 
-## Model-based testing
 
-- `docs/receipt-input-model.md`: step 1, the variables and value ranges that describe realistic US receipts.
-- `docs/receipt-generator.md`: step 2, synthetic receipt PDFs with known answers, and what they found.
-- `docs/extractor-behavior-model.md`: step 3, the extractor's rotation and retry paths and how every one is tested.
-- `docs/items-and-subtotal.md`: how items, discounts and the subtotal are read and checked, and how that is tested.
-- `docs/metamorphic-checks.md`: step 4, changes whose effect on the date is known, on text (offline) and on real receipt images (OCI).
 
 ## Prerequisites
 
