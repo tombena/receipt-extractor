@@ -118,9 +118,13 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | OCI client | one `AIServiceDocumentClient` shared by all workers (OCI SDK clients are thread-safe); one shared `DateFinder` (immutable) |
 | Order | results come back in input order, however the calls finish; a folder gives its `*.pdf` files sorted by name, not subfolders |
 | Failures | a receipt that throws (an unreadable file, say) gets a result carrying the error; the other receipts are not affected. The CLI exits with code 1 when any receipt failed |
-| Output | the CLI prints each receipt in input order, then one summary line; the IT prints the total time and cap before its tests |
+| Live progress | as each receipt finishes, success or failure, one line prints at once: `[ 3/12]   12.4 s  receipt1.pdf  date=2026-01-15 calls=1 check=BALANCED`, or `FAILED: <error>`. The counter and the time since the start come from `BatchExtractor.Progress` |
+| Progress order | completion order, so the counter always goes 1, 2, ... total while file names come in whatever order OCI answers |
+| No interleaving | progress reports run one at a time under a lock, so two workers finishing together never mix their lines |
+| A broken report | if the progress listener throws, the receipt's result is kept anyway |
+| Output | the CLI prints a start line, the live progress lines, then each receipt's full details in input order and one summary line (a single PDF prints only its details). The IT prints a start line, the progress lines and the total time, then its tests' own lines in file order |
 
-`BatchExtractorTest` checks this offline with stubbed work:
+`BatchExtractorTest` checks this offline with stubbed work (11 tests):
 
 | Test | Checks |
 |---|---|
@@ -130,6 +134,9 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | `oneFailingReceiptDoesNotAffectTheOthers` | receipt 4 of 8 throws; it carries that error and the other 7 succeed |
 | `realExtractorRunsInParallelWithAStubbedAnalyzer` | the real `extractWithRotationRetry` on 10 receipts at cap 3 with one shared stub `Analyzer`: never more than 3 OCI calls in flight |
 | `concurrencyComesFromThePropertyOrDefaultsToFour` | default 4; 0 and non-numbers are rejected |
+| `progressReportsEachReceiptOnceAsItFinishesWithoutOverlap` | 12 receipts finishing in reverse order, one failing: each is reported once (the failed one too), the counter goes 1 to 12, reports follow completion order, never two at once, and all happen before `run` returns; results still keep input order |
+| `aBrokenProgressReportDoesNotLoseResults` | a listener that throws on every report still leaves all 3 results |
+| `progressLineShowsCounterTimeFileAndOutcome` | the exact progress line for a found date and for a failure, counter padded to the total's width |
 | `emptyListGivesNoResults` | no receipts, no results |
 | `folderGivesItsPdfsSortedByName` | a folder gives its PDFs (any case of `.pdf`) sorted by name, skips other files and subfolders, and a file argument is kept as is |
 

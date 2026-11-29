@@ -29,7 +29,8 @@ import java.util.Optional;
  * Usage: ReceiptDateExtractor <receipt.pdf | folder>... <compartment-ocid> [profile]
  *
  * Several PDFs (or a folder of them) run at the same time, up to {@code -Dreceipts.concurrency}
- * at once (see {@link BatchExtractor}); results print in input order.
+ * at once (see {@link BatchExtractor}). One progress line prints as each receipt finishes, then
+ * the full results in input order and a summary.
  *
  * Sends the PDF inline to OCI Document Understanding (document type RECEIPT,
  * key-value + text extraction) in one analyzeDocument call. Returns the oldest date on
@@ -69,12 +70,22 @@ public final class ReceiptDateExtractor {
         ConfigFileReader.ConfigFile config = ConfigFileReader.parseDefault(profile);
         ConfigFileAuthenticationDetailsProvider auth = new ConfigFileAuthenticationDetailsProvider(config);
 
+        boolean many = pdfs.size() > 1;
+        if (many) {
+            System.out.printf("Running %d receipts, up to %d at once%n", pdfs.size(), concurrency);
+        }
         long start = System.nanoTime();
         List<BatchExtractor.Result> results;
         try (AIServiceDocumentClient client = AIServiceDocumentClient.builder().build(auth)) {
-            results = BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId));
+            results = BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId),
+                    many ? BatchExtractor.printTo(System.out) : BatchExtractor.SILENT);
         }
         long seconds = Math.round((System.nanoTime() - start) / 1e9);
+        if (many) {
+            System.out.println();
+            System.out.println("Details, in input order:");
+            System.out.println();
+        }
 
         int found = 0;
         int failed = 0;
