@@ -124,7 +124,7 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | A broken report | if the progress listener throws, the receipt's result is kept anyway |
 | Output | the CLI prints a start line, the live progress lines, then each receipt's full details in input order and one summary line (a single PDF prints only its details). The IT prints a start line, the progress lines and the total time, then its tests' own lines in file order |
 
-`BatchExtractorTest` checks this offline with stubbed work (11 tests):
+`BatchExtractorTest` checks this offline with stubbed work (13 tests):
 
 | Test | Checks |
 |---|---|
@@ -137,8 +137,46 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | `progressReportsEachReceiptOnceAsItFinishesWithoutOverlap` | 12 receipts finishing in reverse order, one failing: each is reported once (the failed one too), the counter goes 1 to 12, reports follow completion order, never two at once, and all happen before `run` returns; results still keep input order |
 | `aBrokenProgressReportDoesNotLoseResults` | a listener that throws on every report still leaves all 3 results |
 | `progressLineShowsCounterTimeFileAndOutcome` | the exact progress line for a found date and for a failure, counter padded to the total's width |
+| `queueTimeIsMeasuredWhenReceiptsWaitForAWorker` | at cap 1, the first receipt starts at once and the third waits for the two before it |
+| `timingSummaryCountsFailedReceiptsByTheirRunTime` | a failed receipt has no step times, so its run time shows up as "other" in the totals |
 | `emptyListGivesNoResults` | no receipts, no results |
 | `folderGivesItsPdfsSortedByName` | a folder gives its PDFs (any case of `.pdf`) sorted by name, skips other files and subfolders, and a file argument is kept as is |
+
+### Where the time goes
+
+Before tuning anything, each receipt measures its time-intensive steps (`Timings`). All
+times are in milliseconds, shown as `ms` below one second and `s` above.
+
+| Step | What is timed |
+|---|---|
+| `queued` | waiting for a free worker before the receipt starts; only in batch runs, and not part of the receipt's own time |
+| `read` | reading the PDF file |
+| `oci` | every `analyzeDocument` call, failed ones too, each also listed with its orientation, try number and time. A call covers the SDK building the request (the PDF goes inline, base64), the network and OCI's own work |
+| `rotate` | PDFBox re-writing the PDF rotated, for orientations after the first |
+| `wait` | retry waits after temporary errors, jitter included |
+| `parse` | reading the date, items and subtotal out of OCI's answer (`extract`) |
+| `other` | the receipt's total time minus the steps above |
+
+Where it is printed:
+
+- **Live line:** each progress line ends with `time 6.4 s = oci 6.2 s (1 call) + rotate 0 ms + wait 0 ms + parse 31 ms + read 1 ms + other 168 ms; queued 0 ms`. A failed receipt shows only its run time and queue time.
+- **Details:** the CLI adds a `Time:` line and one line per OCI call to each receipt's details.
+- **Summary:** the CLI and the IT end with each step added up over all receipts, with its share of the summed receipt time, the queue time, and the OCI call count, failures and average, fastest and slowest answer. Summed receipt time is more than the wall time when receipts run in parallel.
+
+`TimingsTest` checks this with a fake clock that moves only when a stub OCI call or stub
+wait says so, so the times are exact:
+
+| Test | Checks |
+|---|---|
+| `eachStepAndEachOciCallIsTimed` | a throttled call (4 s), a 1 s wait, a no-date answer (3 s) and a rotated call with a date (5 s) give oci 12 s, wait 1 s, total 13 s and the three calls in order |
+| `nothingFoundStillReportsTheTimeSpent` | four orientations and no date still report 4 calls and their time |
+| `realClockMeasuresSomethingForRotationAndParsing` | with the real clock, the total covers the measured steps |
+| `lineAndDetailsFormat` | the exact live line and per-call lines |
+| `summaryAddsUpStepsAndGivesCallStatistics` | the exact summary for two receipts |
+| `formatSwitchesFromMillisecondsToSecondsAtOneSecond` | `999 ms`, then `1.0 s` |
+
+Object Storage and the asynchronous batch API are out of scope: with this few receipts, the
+person chose to keep the synchronous inline call.
 
 ## 6. Do the tests catch bugs?
 

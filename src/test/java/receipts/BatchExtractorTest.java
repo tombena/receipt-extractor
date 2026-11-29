@@ -197,10 +197,39 @@ class BatchExtractorTest {
         ex.calls = 2;
         String ok = BatchExtractor.progressLine(3, 12,
                 new BatchExtractor.Result(Path.of("dir/receipt1.pdf"), ex, null), 12_345);
-        assertEquals("[ 3/12]   12.3 s  receipt1.pdf  date=2026-01-15 calls=2 check=" + ex.items.check, ok);
+        assertEquals("[ 3/12]   12.3 s  receipt1.pdf  date=2026-01-15 calls=2 check=" + ex.items.check
+                + "  " + ex.timings.line(), ok);
         String failed = BatchExtractor.progressLine(7, 9,
-                new BatchExtractor.Result(Path.of("b.pdf"), null, new IOException("unreadable")), 500);
-        assertEquals("[7/9]    0.5 s  b.pdf  FAILED: java.io.IOException: unreadable", failed);
+                new BatchExtractor.Result(Path.of("b.pdf"), null, new IOException("unreadable"), 1200, 30), 500);
+        assertEquals("[7/9]    0.5 s  b.pdf  FAILED: java.io.IOException: unreadable  time 30 ms; queued 1.2 s", failed);
+    }
+
+    @Test
+    void queueTimeIsMeasuredWhenReceiptsWaitForAWorker() throws Exception {
+        List<BatchExtractor.Result> results = BatchExtractor.run(receipts(3), 1, pdf -> {
+            Thread.sleep(60);
+            return tagged(pdf);
+        });
+        assertTrue(results.get(0).queuedMs() < 50, "first starts at once: " + results.get(0).queuedMs());
+        assertTrue(results.get(2).queuedMs() >= 100, "third waits for two: " + results.get(2).queuedMs());
+        results.forEach(r -> {
+            assertTrue(r.workMs() >= 55, "work " + r.workMs());
+            assertEquals(r.queuedMs(), r.extraction().timings.queuedMs);
+        });
+    }
+
+    @Test
+    void timingSummaryCountsFailedReceiptsByTheirRunTime() {
+        ReceiptDateExtractor.Extraction ex = new ReceiptDateExtractor.Extraction();
+        ex.timings.ociMs = 3000;
+        ex.timings.totalMs = 3000;
+        ex.timings.calls.add(new Timings.Call(0, 1, 3000, true));
+        List<String> lines = BatchExtractor.timingSummary(List.of(
+                new BatchExtractor.Result(Path.of("a.pdf"), ex, null, 0, 3000),
+                new BatchExtractor.Result(Path.of("b.pdf"), null, new IOException("x"), 200, 1000)), 3100);
+        assertEquals("Time per step, added up over 2 receipts (4.0 s of receipt time in 3.1 s of wall time):", lines.get(0));
+        assertTrue(lines.contains("  OCI calls          3.0 s   75%"), String.join("\n", lines));
+        assertTrue(lines.contains("  Other              1.0 s   25%"), String.join("\n", lines));
     }
 
     @Test

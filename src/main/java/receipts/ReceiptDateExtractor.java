@@ -80,7 +80,8 @@ public final class ReceiptDateExtractor {
             results = BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId),
                     many ? BatchExtractor.printTo(System.out) : BatchExtractor.SILENT);
         }
-        long seconds = Math.round((System.nanoTime() - start) / 1e9);
+        long wallMs = (System.nanoTime() - start) / 1_000_000;
+        long seconds = Math.round(wallMs / 1000.0);
         if (many) {
             System.out.println();
             System.out.println("Details, in input order:");
@@ -98,6 +99,7 @@ public final class ReceiptDateExtractor {
                 failed++;
                 System.out.println("File:                  " + r.pdf().getFileName());
                 System.out.println("Failed:                " + r.error());
+                System.out.println("Time:                  " + Timings.fmt(r.workMs()) + "; queued " + Timings.fmt(r.queuedMs()));
                 continue;
             }
             if (r.extraction().date.isPresent()) {
@@ -105,6 +107,8 @@ public final class ReceiptDateExtractor {
             }
             print(r.pdf(), r.extraction());
         }
+        System.out.println();
+        BatchExtractor.timingSummary(results, wallMs).forEach(System.out::println);
         if (results.size() > 1) {
             System.out.println();
             System.out.printf("%d receipts, %d with a date, %d failed, %d s (up to %d at once)%n",
@@ -129,6 +133,9 @@ public final class ReceiptDateExtractor {
         System.out.println("Check:                 " + ex.items.check
                 + (ex.items.gap == null ? "" : " (subtotal - items = " + ex.items.gap + ")"));
         ex.items.notes.forEach(n -> System.out.println("Note:                  " + n));
+        List<String> timing = ex.timings.details();
+        System.out.println("Time:                  " + timing.get(0));
+        timing.subList(1, timing.size()).forEach(l -> System.out.println("  " + l.strip()));
         if (ex.date.isEmpty()) {
             System.out.println("OCR lines:");
             ex.ocrLines.forEach(l -> System.out.println("  " + l));
@@ -162,8 +169,14 @@ public final class ReceiptDateExtractor {
 
     static Extraction extractWithRotationRetry(
             AIServiceDocumentClient client, Path pdf, String compartmentId, DateFinder finder) throws Exception {
-        return extractWithRotationRetry(
-                bytes -> analyze(client, bytes, compartmentId), Files.readAllBytes(pdf), finder, JITTERED_SLEEP);
+        long readStart = Timings.SYSTEM_CLOCK.getAsLong();
+        byte[] bytes = Files.readAllBytes(pdf);
+        long readMs = Timings.SYSTEM_CLOCK.getAsLong() - readStart;
+        Extraction ex = extractWithRotationRetry(
+                b -> analyze(client, b, compartmentId), bytes, finder, JITTERED_SLEEP, Timings.SYSTEM_CLOCK);
+        ex.timings.readMs = readMs;
+        ex.timings.totalMs += readMs;
+        return ex;
     }
 
     /**
@@ -175,33 +188,56 @@ public final class ReceiptDateExtractor {
      */
     static Extraction extractWithRotationRetry(Analyzer analyzer, byte[] original, DateFinder finder, Sleeper sleeper)
             throws java.io.IOException {
+        return extractWithRotationRetry(analyzer, original, finder, sleeper, Timings.SYSTEM_CLOCK);
+    }
+
+    /** Same, timing each step with {@code clockMs} (milliseconds); see {@link Timings}. */
+    static Extraction extractWithRotationRetry(
+            Analyzer analyzer, byte[] original, DateFinder finder, Sleeper sleeper, java.util.function.LongSupplier clockMs)
+            throws java.io.IOException {
+        Timings t = new Timings();
+        long start = clockMs.getAsLong();
         int calls = 0;
         List<String> errors = new ArrayList<>();
         Extraction first = null;
         for (int degrees : ROTATIONS) {
+            long rotateStart = clockMs.getAsLong();
             byte[] pdf = degrees == 0 ? original : PdfRotation.rotate(original, degrees);
+            t.rotateMs += clockMs.getAsLong() - rotateStart;
             AnalyzeDocumentResult result = null;
             for (int attempt = 0; ; attempt++) {
                 calls++;
+                long callStart = clockMs.getAsLong();
                 try {
                     result = analyzer.analyze(pdf);
+                    long ms = clockMs.getAsLong() - callStart;
+                    t.ociMs += ms;
+                    t.calls.add(new Timings.Call(degrees, attempt + 1, ms, true));
                     break;
                 } catch (Exception e) {
+                    long ms = clockMs.getAsLong() - callStart;
+                    t.ociMs += ms;
+                    t.calls.add(new Timings.Call(degrees, attempt + 1, ms, false));
                     errors.add("rotation " + degrees + ", attempt " + (attempt + 1) + ": " + describe(e));
                     if (attempt >= RETRY_WAITS_MS.length || !isRetryable(e)) {
                         break;
                     }
+                    long waitStart = clockMs.getAsLong();
                     try {
                         sleeper.sleep(RETRY_WAITS_MS[attempt]);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         break;
+                    } finally {
+                        t.waitMs += clockMs.getAsLong() - waitStart;
                     }
                 }
             }
             Extraction ex;
             if (result != null) {
+                long parseStart = clockMs.getAsLong();
                 ex = extract(result, finder);
+                t.parseMs += clockMs.getAsLong() - parseStart;
             } else {
                 ex = new Extraction();
                 ex.source = "OCI error";
@@ -215,6 +251,8 @@ public final class ReceiptDateExtractor {
                 }
                 ex.calls = calls;
                 ex.errors = errors;
+                t.totalMs = clockMs.getAsLong() - start;
+                ex.timings = t;
                 return ex;
             }
             if (Thread.currentThread().isInterrupted()) {
@@ -223,6 +261,8 @@ public final class ReceiptDateExtractor {
         }
         first.calls = calls;
         first.errors = errors;
+        t.totalMs = clockMs.getAsLong() - start;
+        first.timings = t;
         return first; // nothing found; report what the original orientation gave
     }
 
@@ -275,6 +315,8 @@ public final class ReceiptDateExtractor {
         int calls;
         /** OCI errors met along the way, one line each. */
         List<String> errors = new ArrayList<>();
+        /** Where this receipt's time went; see {@link Timings}. */
+        Timings timings = new Timings();
         /** Items, subtotal and the items-to-subtotal check, read from the same OCI result as the date. */
         ItemFinder.Items items = ItemFinder.find(List.of(), List.of(), List.of());
     }

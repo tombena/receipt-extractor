@@ -42,10 +42,30 @@ final class BatchExtractor {
     }
 
     /** One receipt's outcome: an extraction, or the error that stopped it (a missing file, say). */
-    record Result(Path pdf, ReceiptDateExtractor.Extraction extraction, Exception error) {
+    record Result(Path pdf, ReceiptDateExtractor.Extraction extraction, Exception error, long queuedMs, long workMs) {
+        Result(Path pdf, ReceiptDateExtractor.Extraction extraction, Exception error) {
+            this(pdf, extraction, error, 0, 0);
+        }
+
         boolean ok() {
             return error == null;
         }
+    }
+
+    /** Each receipt's {@link Timings} (a failed receipt gives only its queue and run time), then the batch totals. */
+    static List<String> timingSummary(List<Result> results, long wallMs) {
+        List<Timings> all = new ArrayList<>();
+        for (Result r : results) {
+            if (r.ok()) {
+                all.add(r.extraction().timings);
+            } else {
+                Timings t = new Timings();
+                t.queuedMs = r.queuedMs();
+                t.totalMs = r.workMs();
+                all.add(t);
+            }
+        }
+        return Timings.summary(all, wallMs);
     }
 
     /**
@@ -77,11 +97,11 @@ final class BatchExtractor {
         String head = String.format(java.util.Locale.ROOT, "[%" + width + "d/%d] %6.1f s  %s  ",
                 done, total, elapsedMillis / 1000.0, r.pdf().getFileName());
         if (!r.ok()) {
-            return head + "FAILED: " + r.error();
+            return head + "FAILED: " + r.error() + "  time " + Timings.fmt(r.workMs()) + "; queued " + Timings.fmt(r.queuedMs());
         }
         ReceiptDateExtractor.Extraction ex = r.extraction();
         return head + "date=" + ex.date.map(Object::toString).orElse("(not found)")
-                + " calls=" + ex.calls + " check=" + ex.items.check;
+                + " calls=" + ex.calls + " check=" + ex.items.check + "  " + ex.timings.line();
     }
 
     /** The cap from {@code receipts.concurrency}, or the default. */
@@ -136,12 +156,20 @@ final class BatchExtractor {
         try {
             List<Future<Result>> futures = new ArrayList<>();
             for (Path pdf : pdfs) {
+                long submitted = System.nanoTime();
                 futures.add(pool.submit(() -> {
+                    long began = System.nanoTime();
+                    long queuedMs = (began - submitted) / 1_000_000;
                     Result r;
                     try {
-                        r = new Result(pdf, work.run(pdf), null);
+                        ReceiptDateExtractor.Extraction ex = work.run(pdf);
+                        long workMs = (System.nanoTime() - began) / 1_000_000;
+                        if (ex != null) {
+                            ex.timings.queuedMs = queuedMs;
+                        }
+                        r = new Result(pdf, ex, null, queuedMs, workMs);
                     } catch (Exception e) {
-                        r = new Result(pdf, null, e);
+                        r = new Result(pdf, null, e, queuedMs, (System.nanoTime() - began) / 1_000_000);
                     }
                     synchronized (reportLock) {
                         done[0]++;
