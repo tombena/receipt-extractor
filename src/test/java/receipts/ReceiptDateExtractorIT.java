@@ -28,7 +28,7 @@ import org.junit.jupiter.api.TestFactory;
  *
  * Items and subtotal are checked against {@code expected-items.csv} in the same folder, when it exists.
  * Each PDF is sent to OCI once per run: before the tests, every PDF named in either file is run
- * in parallel (up to {@code -Dreceipts.concurrency}, default 4), and the date and items tests check
+ * in parallel (up to {@code -Dreceipts.concurrency}, default 8), and the date and items tests check
  * the stored results. Each receipt's time per step (OCI calls, rotation, waits, parsing) and the
  * batch totals print too; see {@link Timings}. A progress line prints as each receipt finishes; the tests' own lines then
  * follow in file order, however the OCI calls finished.

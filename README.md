@@ -93,7 +93,7 @@ receipt1-upside-down.pdf,2026-01-15
 
 Each line becomes one test. Rotated copies of the same receipt expect the same date.
 
-Before the tests, every PDF is sent to OCI in parallel, up to 4 at once by default. Change it with `-Dreceipts.concurrency=N` (1 runs them one at a time). A progress line such as `[ 3/12]   12.4 s  receipt1.pdf  date=... calls=1 check=BALANCED  time 6.4 s = oci 6.2 s (1 call) + rotate 0 ms + ...` prints as each receipt finishes, then a table of where the time went (OCI calls, retry waits, PDF rotation, parsing, queue wait); the tests' own output then follows in file order. See `docs/extractor-behavior-model.md` section 5.
+Before the tests, every PDF is sent to OCI in parallel, up to 8 at once by default. Change it with `-Dreceipts.concurrency=N` (1 runs them one at a time). A progress line such as `[ 3/12]   12.4 s  receipt1.pdf  date=... calls=1 check=BALANCED  time 6.4 s = oci 6.2 s (1 call) + rotate 0 ms + ...` prints as each receipt finishes, then a table of where the time went (OCI calls, retry waits, PDF rotation, parsing, queue wait); the tests' own output then follows in file order. See `docs/extractor-behavior-model.md` section 5, and `docs/performance-improvements.md` for what each speed-up gained.
 
 Expected items go in `real-samples/expected-items.csv`: file name, item count (discounts included), items sum, and the printed subtotal (empty when none is printed):
 
@@ -144,7 +144,7 @@ mvn verify -DskipUTs -Dreceipts.dir=real-samples/morphs
 mvn -q compile exec:java -Dexec.args="receipt.pdf <compartment-ocid>"
 ```
 
-Several PDFs, or a folder of them, run in parallel (up to 4 at once, or `-Dreceipts.concurrency=N`). A progress line prints as each receipt finishes, then the full details in the order given (a folder's PDFs sorted by name) and a summary:
+Several PDFs, or a folder of them, run in parallel (up to 8 at once, or `-Dreceipts.concurrency=N`). A progress line prints as each receipt finishes, then the full details in the order given (a folder's PDFs sorted by name) and a summary:
 
 ```bash
 mvn -q compile exec:java -Dexec.args="real-samples/ <compartment-ocid>"

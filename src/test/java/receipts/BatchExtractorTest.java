@@ -233,9 +233,9 @@ class BatchExtractorTest {
     }
 
     @Test
-    void concurrencyComesFromThePropertyOrDefaultsToFour() {
-        assertEquals(4, BatchExtractor.parseConcurrency(null));
-        assertEquals(4, BatchExtractor.parseConcurrency(" "));
+    void concurrencyComesFromThePropertyOrDefaultsToEight() {
+        assertEquals(8, BatchExtractor.parseConcurrency(null));
+        assertEquals(8, BatchExtractor.parseConcurrency(" "));
         assertEquals(2, BatchExtractor.parseConcurrency("2"));
         assertThrows(IllegalArgumentException.class, () -> BatchExtractor.parseConcurrency("0"));
         assertThrows(IllegalArgumentException.class, () -> BatchExtractor.parseConcurrency("four"));

@@ -30,7 +30,8 @@ import java.util.stream.Stream;
  */
 final class BatchExtractor {
 
-    static final int DEFAULT_CONCURRENCY = 4;
+    /** 8 measured faster than 4 on 28 real receipts (56.6 s vs 89.1 s), with no throttling; see docs/extractor-behavior-model.md. */
+    static final int DEFAULT_CONCURRENCY = 8;
 
     private BatchExtractor() {
     }

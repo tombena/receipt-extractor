@@ -112,7 +112,7 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 
 | Rule | Value |
 |---|---|
-| Concurrency cap | `-Dreceipts.concurrency=N`, default 4; must be 1 or more (1 runs one receipt at a time) |
+| Concurrency cap | `-Dreceipts.concurrency=N`, default 8 (measured below); must be 1 or more (1 runs one receipt at a time) |
 | Workers | a fixed pool of N threads (fewer when there are fewer receipts); each runs one receipt at a time |
 | OCI calls in flight | at most N, retries included, because each receipt still tries its orientations and retries one after another |
 | OCI client | one `AIServiceDocumentClient` shared by all workers (OCI SDK clients are thread-safe); one shared `DateFinder` (immutable) |
@@ -124,6 +124,20 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | A broken report | if the progress listener throws, the receipt's result is kept anyway |
 | Output | the CLI prints a start line, the live progress lines, then each receipt's full details in input order and one summary line (a single PDF prints only its details). The IT prints a start line, the progress lines and the total time, then its tests' own lines in file order |
 
+### Choosing the cap (2026-11-29)
+
+The default was 4 until a real run of 28 receipts (`mvn verify`) compared it with 8:
+
+| Cap | Wall time | Average OCI call | Failed calls |
+|---|---|---|---|
+| 4 | 89.1 s | 11.2 s | 0 |
+| 8 | 56.6 s | 13.8 s | 0 |
+
+At 8, the whole run took 37% less time, but each OCI call got about 23% slower, so OCI slows
+down under load and doubling the workers does not halve the time. There was no throttling
+(HTTP 429) at either cap, so the default is now 8. Going higher should give less each step;
+measure again before raising it, and lower it if 429 errors appear.
+
 `BatchExtractorTest` checks this offline with stubbed work (13 tests):
 
 | Test | Checks |
@@ -133,7 +147,7 @@ several at the same time. The CLI uses it for several PDFs or a folder, and
 | `resultsComeBackInInputOrderWhateverFinishesFirst` | later receipts finish first, yet results keep input order |
 | `oneFailingReceiptDoesNotAffectTheOthers` | receipt 4 of 8 throws; it carries that error and the other 7 succeed |
 | `realExtractorRunsInParallelWithAStubbedAnalyzer` | the real `extractWithRotationRetry` on 10 receipts at cap 3 with one shared stub `Analyzer`: never more than 3 OCI calls in flight |
-| `concurrencyComesFromThePropertyOrDefaultsToFour` | default 4; 0 and non-numbers are rejected |
+| `concurrencyComesFromThePropertyOrDefaultsToEight` | default 8; 0 and non-numbers are rejected |
 | `progressReportsEachReceiptOnceAsItFinishesWithoutOverlap` | 12 receipts finishing in reverse order, one failing: each is reported once (the failed one too), the counter goes 1 to 12, reports follow completion order, never two at once, and all happen before `run` returns; results still keep input order |
 | `aBrokenProgressReportDoesNotLoseResults` | a listener that throws on every report still leaves all 3 results |
 | `progressLineShowsCounterTimeFileAndOutcome` | the exact progress line for a found date and for a failure, counter padded to the total's width |
