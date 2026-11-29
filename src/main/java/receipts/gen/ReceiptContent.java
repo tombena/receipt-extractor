@@ -37,12 +37,18 @@ public record ReceiptContent(List<PrintLine> lines, GroundTruth truth) {
     public record PrintedDate(String text, LocalDate date, String role, String where) {
     }
 
+    /** One item line. {@code price} is the unit price; a discount is an item with a negative price and quantity 1. */
     public record Item(String name, int quantity, BigDecimal price) {
+        public BigDecimal lineTotal() {
+            return price.multiply(BigDecimal.valueOf(quantity));
+        }
     }
 
     /**
      * The known answers for a generated receipt. {@code expectedDate} is the oldest
      * purchase-related date; unrelated dates (loyalty, promos, return-by) never count.
+     * {@code subtotal} is the sum of the items' line totals, discounts included.
+     * {@code expectedSubtotal} is what the extractor should return: the subtotal, or null when none is printed.
      */
     public record GroundTruth(
             long seed,
@@ -52,6 +58,7 @@ public record ReceiptContent(List<PrintLine> lines, GroundTruth truth) {
             List<PrintedDate> dates,
             List<Item> items,
             BigDecimal subtotal,
+            BigDecimal expectedSubtotal,
             BigDecimal taxRate,
             BigDecimal tax,
             BigDecimal surcharge,

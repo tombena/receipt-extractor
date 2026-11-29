@@ -35,6 +35,7 @@ import java.util.Optional;
  * date, it resends the PDF rotated by 180, 90 and 270 degrees (one more transaction each)
  * until one does, since OCI can miss text on upside-down or sideways photos. A failed OCI
  * call is retried twice when the error can be temporary, then counts as "no date".
+ * The same OCI result also gives the items and the subtotal ({@link ItemFinder}).
  * Auth and region come from ~/.oci/config.
  */
 public final class ReceiptDateExtractor {
@@ -60,6 +61,13 @@ public final class ReceiptDateExtractor {
             System.out.println("Source:                " + ex.source);
             System.out.println("OCI calls:             " + ex.calls);
             ex.errors.forEach(e -> System.out.println("OCI error:             " + e));
+            System.out.println("Items:");
+            ex.items.items.forEach(i -> System.out.println("  " + i));
+            System.out.println("Items sum:             " + ex.items.itemsSum);
+            System.out.println("Subtotal:              " + ex.items.subtotal.map(Object::toString).orElse("(not found)"));
+            System.out.println("Check:                 " + ex.items.check
+                    + (ex.items.gap == null ? "" : " (subtotal - items = " + ex.items.gap + ")"));
+            ex.items.notes.forEach(n -> System.out.println("Note:                  " + n));
             if (ex.date.isEmpty()) {
                 System.out.println("OCR lines:");
                 ex.ocrLines.forEach(l -> System.out.println("  " + l));
@@ -198,6 +206,8 @@ public final class ReceiptDateExtractor {
         int calls;
         /** OCI errors met along the way, one line each. */
         List<String> errors = new ArrayList<>();
+        /** Items, subtotal and the items-to-subtotal check, read from the same OCI result as the date. */
+        ItemFinder.Items items = ItemFinder.find(List.of(), List.of(), List.of());
     }
 
     static Extraction extract(AnalyzeDocumentResult result, DateFinder finder) {
@@ -225,6 +235,7 @@ public final class ReceiptDateExtractor {
         }
 
         choose(ex, finder);
+        ex.items = ItemFinder.find(result, lines);
         return ex;
     }
 

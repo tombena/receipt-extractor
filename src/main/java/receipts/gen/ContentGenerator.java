@@ -15,6 +15,9 @@ import receipts.gen.ReceiptCase.DateCount;
 import receipts.gen.ReceiptCase.DateLabel;
 import receipts.gen.ReceiptCase.DatePosition;
 import receipts.gen.ReceiptCase.Decoy;
+import receipts.gen.ReceiptCase.DiscountStyle;
+import receipts.gen.ReceiptCase.ItemLayout;
+import receipts.gen.ReceiptCase.SubtotalStyle;
 import receipts.gen.ReceiptCase.MerchantType;
 import receipts.gen.ReceiptCase.TimeRelation;
 import receipts.gen.ReceiptContent.GroundTruth;
@@ -58,6 +61,8 @@ public final class ContentGenerator {
     private static final String[][] FRACTION_ITEMS = {
         {"1/2 Rack Ribs", "17.95"}, {"1/2 lb Burger", "13.50"}, {"1/2 Chicken", "15.25"}
     };
+    private static final String[] DISCOUNTS = {"Coupon", "Member Savings", "Promo Discount", "Instant Savings", "Happy Hour Disc"};
+    private static final BigDecimal[] DISCOUNT_AMOUNTS = {bd("0.50"), bd("1.00"), bd("1.25"), bd("2.00")};
     private static final BigDecimal[] TAX_RATES = {
         bd("0.00"), bd("0.04"), bd("0.06"), bd("0.0725"), bd("0.08875"), bd("0.10"), bd("0.1025")
     };
@@ -116,9 +121,17 @@ public final class ContentGenerator {
                 int q = rnd.nextInt(5) == 0 ? 2 : 1;
                 items.add(new Item(p[0], q, bd(p[1])));
             }
-            BigDecimal subtotal = items.stream()
-                    .map(i -> i.price().multiply(BigDecimal.valueOf(i.quantity())))
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal gross = items.stream().map(Item::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+            Item discount = null;
+            if (c.discountStyle() != DiscountStyle.NONE) {
+                BigDecimal off = pick(DISCOUNT_AMOUNTS);
+                if (off.compareTo(gross) >= 0) {
+                    off = bd("0.50");
+                }
+                discount = new Item(pick(DISCOUNTS), 1, off.negate());
+                items.add(discount);
+            }
+            BigDecimal subtotal = items.stream().map(Item::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal taxRate = pick(TAX_RATES);
             BigDecimal tax = money(subtotal.multiply(taxRate));
             BigDecimal surcharge = restaurant && rnd.nextInt(3) == 0 ? money(subtotal.multiply(bd("0.03"))) : BigDecimal.ZERO.setScale(2);
@@ -158,8 +171,22 @@ public final class ContentGenerator {
 
             // ---- items
             for (Item i : items) {
-                String name = (i.quantity() > 1 ? i.quantity() + " " : "") + i.name();
-                lines.add(PrintLine.left(twoCol(name, money(i.price().multiply(BigDecimal.valueOf(i.quantity()))).toPlainString())));
+                if (i == discount) {
+                    continue;
+                }
+                String lineTotal = money(i.lineTotal()).toPlainString();
+                switch (c.itemLayout()) {
+                    case QTY_COLUMN -> lines.add(PrintLine.left(twoCol(i.quantity() + "  " + i.name(), lineTotal)));
+                    case QTY_AT_PRICE -> {
+                        if (i.quantity() > 1) {
+                            lines.add(PrintLine.left(i.name()));
+                            lines.add(PrintLine.left(twoCol("  " + i.quantity() + " @ " + i.price().toPlainString(), lineTotal)));
+                        } else {
+                            lines.add(PrintLine.left(twoCol(i.name(), lineTotal)));
+                        }
+                    }
+                    default -> lines.add(PrintLine.left(twoCol((i.quantity() > 1 ? i.quantity() + " " : "") + i.name(), lineTotal)));
+                }
                 if (!restaurant) {
                     lines.add(PrintLine.left("    " + (1000000 + rnd.nextInt(9000000))));
                 } else if (rnd.nextInt(4) == 0) {
@@ -167,12 +194,33 @@ public final class ContentGenerator {
                 }
             }
             lines.add(PrintLine.left("-".repeat(width)));
-            lines.add(PrintLine.left(twoCol(pickOf("Subtotal", "Sub-Total", "Subtotal:"), subtotal.toPlainString())));
+            String subLabel = pickOf("Subtotal", "Sub-Total", "Subtotal:");
+            switch (c.subtotalStyle()) {
+                case FOOD_THEN_SUBTOTAL -> {
+                    lines.add(PrintLine.left(twoCol("Food Sub-Total", money(gross).toPlainString())));
+                    addDiscountLine(discount);
+                    lines.add(PrintLine.left(twoCol("Sub-Total", subtotal.toPlainString())));
+                }
+                case MISPRINTED_ZERO -> {
+                    addDiscountLine(discount);
+                    lines.add(PrintLine.left(twoCol("Food Sub-Total", subtotal.toPlainString())));
+                    lines.add(PrintLine.left(twoCol("Sub-Total", "0.00")));
+                }
+                case NOT_PRINTED -> addDiscountLine(discount);
+                default -> {
+                    addDiscountLine(discount);
+                    lines.add(PrintLine.left(twoCol(subLabel, subtotal.toPlainString())));
+                }
+            }
             lines.add(PrintLine.left(twoCol(pickOf("Tax", "Sales Tax", "Taxes:"), tax.toPlainString())));
             if (surcharge.signum() > 0) {
                 lines.add(PrintLine.left(twoCol(pickOf("Merchant Fee", "Card Surcharge"), surcharge.toPlainString())));
             }
             lines.add(PrintLine.wide(twoColWide(pickOf("TOTAL", "Total"), total.toPlainString())));
+            if (discount != null && c.discountStyle() == DiscountStyle.WITH_SAVINGS_SUMMARY) {
+                String saved = money(discount.price().negate()).toPlainString();
+                lines.add(PrintLine.center(pickOf("TOTAL SAVINGS " + saved, "You saved $" + saved + " today!")));
+            }
             lines.add(PrintLine.blank());
 
             // ---- payment / card slip
@@ -252,7 +300,8 @@ public final class ContentGenerator {
             LocalDate expected = dates.stream().filter(d -> d.role().equals("purchase"))
                     .map(PrintedDate::date).min(LocalDate::compareTo).orElseThrow();
             GroundTruth truth = new GroundTruth(seed, c.asMap(), merchant, expected, List.copyOf(dates),
-                    List.copyOf(items), subtotal, taxRate, tax, surcharge, tip, total);
+                    List.copyOf(items), subtotal,
+                    c.subtotalStyle() == SubtotalStyle.NOT_PRINTED ? null : subtotal, taxRate, tax, surcharge, tip, total);
             return new ReceiptContent(List.copyOf(lines), truth);
         }
 
@@ -342,6 +391,20 @@ public final class ContentGenerator {
                 case H_MMAMPM_COMPACT -> String.format("%d:%02d%s", h12, t.getMinute(), ampm);
                 case H_MM_P -> String.format("%d:%02d%s", h12, t.getMinute(), ampm.substring(0, 1).toLowerCase(Locale.US));
             };
+        }
+
+        /** Prints the discount line in the case's style, or nothing when there is no discount. */
+        private void addDiscountLine(Item discount) {
+            if (discount == null) {
+                return;
+            }
+            String amt = money(discount.price().negate()).toPlainString();
+            String printed = switch (c.discountStyle()) {
+                case PARENS -> "(" + amt + ")";
+                case TRAILING_MINUS -> amt + "-";
+                default -> "-" + amt;
+            };
+            lines.add(PrintLine.left(twoCol(discount.name(), printed)));
         }
 
         private String twoCol(String left, String right) {

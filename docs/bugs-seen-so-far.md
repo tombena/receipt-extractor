@@ -15,6 +15,7 @@ the examples use made-up values.
 | 7 | 2026-11-28 | Extractor paths model (offline) | An OCI error ended the run with no date | `9e3af30` |
 | 8 | 2026-11-28 | Metamorphic checks (offline) | The seconds of a time were read as the day | `3a60ef7` |
 | 9 | 2026-11-28 | Metamorphic checks (offline) | ISO dates with OCR spaces were not read | `3a60ef7` |
+| 10 | 2026-11-28 | Metamorphic checks (offline), new generator cases | A number before a `Mon DD, YYYY` date was read as the day | not committed yet |
 
 ---
 
@@ -119,6 +120,19 @@ returned.
 **Cause:** the ISO pattern allowed no spaces, unlike the numeric one after bug 2.
 
 **Fix:** one optional space around each hyphen. Unit test: `isoToleratesOcrSpaces`.
+
+## 10. A number before a month-name date was read as the day
+
+**Seen on:** generated store receipts whose header reads `Store 245  Reg 1   Sep 20, 2026`.
+These cases appeared when the item variables were added to the generator, which changed the
+pairwise list. `Sep 20, 2026` was also read as `1 Sep 20`, which gave 2020-09-01, the older
+date, so it won.
+
+**Cause:** the day-month-year pattern (for `20 Sep 2026`) matched `1 Sep 20`: the register
+number as the day, and the day as a two-digit year.
+
+**Fix:** a day-month-year match is skipped when its month starts a month-day-year date.
+Unit test: `numberBeforeAMonthDayDateIsNotADay`.
 
 ---
 

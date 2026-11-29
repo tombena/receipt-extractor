@@ -1,7 +1,8 @@
 # receipt-extractor
 
-Extracts the transaction date from US restaurant receipt PDFs with OCI Document Understanding.
+Extracts the transaction date, the items and the subtotal from US restaurant and store receipt PDFs with OCI Document Understanding.
 It returns the oldest purchase date printed in the OCR text, cross-checked against the receipt model's `TransactionDate` field, which is used alone only when the OCR text has no date.
+It returns every item with its amount (discounts as negative items) and the subtotal, and flags whether the items add up to the subtotal: `BALANCED`, `UNBALANCED` (with the gap) or `INCOMPLETE`. See `docs/items-and-subtotal.md`.
 
 ## Code
 
@@ -11,6 +12,10 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
   - `extract` reads the `TransactionDate` field and the OCR lines; `choose` returns the oldest purchase date in the OCR text and uses the model's date only when the text has none. The model's date can be a date that isn't printed, or the later of two purchase dates.
   - `extractWithRotationRetry` resends the PDF rotated 180, 90 and 270 degrees when no date is found. OCI can miss text on upside-down or sideways photos, and each retry costs one more transaction.
     A failed OCI call is retried twice (after 1 s, then 3 s) when the error can be temporary: throttling (429), server errors (5xx) or network errors. Other errors, or a third failure, count as "no date" and the next rotation is tried. The OCI call sits behind the `Analyzer` interface so tests can script its answers.
+- `src/main/java/receipts/ItemFinder.java`: items, discounts and subtotal from OCI's `Items` and `Subtotal` fields, cross-checked against the OCR text, and the items-to-subtotal check. Discounts are negative items; when several subtotals are printed, the one equal to the items wins.
+- `src/main/java/receipts/Rows.java`: joins OCR lines into printed rows by their position on the page, so each label is paired with the price beside it at any photo rotation.
+- `src/main/java/receipts/Amounts.java`: dollar amounts in text as exact `BigDecimal`s, including negative styles `-1.00`, `(1.00)` and `1.00-`.
+- `src/main/java/receipts/DumpOciResult.java`: debug tool that saves OCI's raw response for receipts (JSON, plus a readable field tree and OCR lines), so parsing can be tested offline. Write its output into a git-ignored folder.
 - `src/main/java/receipts/PdfRotation.java`: rotates a PDF's pages in memory with PDFBox, for the retries.
 - `src/main/java/receipts/DateFinder.java`: date parsing with no OCI dependency.
   - `find` returns the earliest plausible date across all OCR lines, skipping lines about unrelated dates (`member since`, `valid thru`, `return by` and similar).
@@ -20,7 +25,11 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
 - `src/test/java/receipts/DateFinderTest.java`: unit tests for `DateFinder`. They need no OCI access.
 - `src/test/java/receipts/ExtractorPathsTest.java`: every path through the rotation and retry logic, offline. OCI is replaced by scripted answers, and the test generates all 766 combinations of per-rotation outcomes (date found in several ways, nothing found, throttled, server errors, bad request) and checks the date, the call count, the rotation order and the waits.
 - `src/test/java/receipts/ReceiptDateExtractorChooseTest.java`: how the OCR dates and OCI's `TransactionDate` are combined on one call.
-- `src/test/java/receipts/ReceiptDateExtractorIT.java`: end-to-end tests on real receipts in `samples/`, including rotated and upside-down copies. They call OCI.
+- `src/test/java/receipts/AmountsTest.java`, `ItemFinderTest.java`: unit tests for amounts and the items-to-subtotal logic, offline.
+- `src/test/java/receipts/GeneratedTextItemsTest.java`: generated receipt text through `ItemFinder` with three simulated OCI answers, offline.
+- `src/test/java/receipts/RowsTest.java`, `SavedOciResponseTest.java`: rows by position at each rotation, and a saved OCI response for a generated receipt (`src/test/resources/oci/`), offline.
+- `src/test/java/receipts/RealCapturesTest.java`: saved OCI responses for the real receipts (`real-samples/oci-raw/`), checked against `real-samples/expected-items.csv`, offline. Skipped when those files are missing.
+- `src/test/java/receipts/ReceiptDateExtractorIT.java`: end-to-end tests on real receipts in `real-samples/`, including rotated and upside-down copies: dates, and items and subtotal when `expected-items.csv` exists. They call OCI, once per PDF.
 - `src/main/java/receipts/gen/`: the synthetic receipt generator for model-based testing (see `docs/receipt-generator.md`).
   - `ReceiptCase` holds one value per model variable; `Pairwise` picks a small set of cases that still covers every pair of values.
   - `ContentGenerator` writes the receipt text with invented merchants and numbers, and its ground truth (expected date, every printed date and its role, items, amounts).
@@ -36,6 +45,7 @@ It returns the oldest purchase date printed in the OCR text, cross-checked again
 - `docs/receipt-input-model.md`: step 1, the variables and value ranges that describe realistic US receipts.
 - `docs/receipt-generator.md`: step 2, synthetic receipt PDFs with known answers, and what they found.
 - `docs/extractor-behavior-model.md`: step 3, the extractor's rotation and retry paths and how every one is tested.
+- `docs/items-and-subtotal.md`: how items, discounts and the subtotal are read and checked, and how that is tested.
 - `docs/metamorphic-checks.md`: step 4, changes whose effect on the date is known, on text (offline) and on real receipt images (OCI).
 
 ## Prerequisites
@@ -52,14 +62,14 @@ Unit tests (offline):
 mvn test
 ```
 
-Real receipts (calls OCI, one transaction per page). Put the PDFs in `samples/`, which is git-ignored:
+Real receipts (calls OCI, one transaction per page). Put the PDFs in `real-samples/`, which is git-ignored:
 
 ```bash
 export OCI_COMPARTMENT_ID=ocid1.compartment.oc1..xxxx
 mvn verify
 ```
 
-The expected dates live next to the PDFs in `samples/expected-dates.csv`, also git-ignored, one `<file name>,<yyyy-MM-dd>` per line:
+The expected dates live next to the PDFs in `real-samples/expected-dates.csv`, also git-ignored, one `<file name>,<yyyy-MM-dd>` per line:
 
 ```csv
 # lines starting with # are ignored
@@ -68,6 +78,19 @@ receipt1-upside-down.pdf,2026-01-15
 ```
 
 Each line becomes one test. Rotated copies of the same receipt expect the same date.
+
+Expected items go in `real-samples/expected-items.csv`: file name, item count (discounts included), items sum, and the printed subtotal (empty when none is printed):
+
+```csv
+receipt1.pdf,2,24.50,24.50
+```
+
+To save OCI's raw responses for offline tests (one transaction per receipt):
+
+```bash
+mvn -q compile exec:java -Dexec.mainClass=receipts.DumpOciResult \
+    -Dexec.args="$OCI_COMPARTMENT_ID real-samples/oci-raw real-samples/receipt1.pdf real-samples/receipt2.pdf"
+```
 
 Without `OCI_COMPARTMENT_ID` these tests are skipped, and a missing PDF or a missing `expected-dates.csv` is skipped rather than failed.
 Use `-Dreceipts.dir=/other/folder` to read the PDFs from another folder.
@@ -91,12 +114,12 @@ mvn verify -DskipUTs -Dreceipts.dir=generated
 
 ## Image checks
 
-Write 5 changed copies of a real receipt into `samples/morphs/` (git-ignored), with their expected dates, then run them through OCI:
+Write 5 changed copies of a real receipt into `real-samples/morphs/` (git-ignored), with their expected dates, then run them through OCI:
 
 ```bash
 mvn -q compile exec:java -Dexec.mainClass=receipts.meta.MorphReceipts \
-    -Dexec.args="--source=samples/receipt1.pdf --out=samples/morphs"
-mvn verify -DskipUTs -Dreceipts.dir=samples/morphs
+    -Dexec.args="--source=real-samples/receipt1.pdf --out=real-samples/morphs"
+mvn verify -DskipUTs -Dreceipts.dir=real-samples/morphs
 ```
 
 ## Run

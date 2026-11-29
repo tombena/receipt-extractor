@@ -126,12 +126,18 @@ public final class DateFinder {
         }
 
         m = MONTH_DAY_YEAR.matcher(text);
+        java.util.Set<Integer> monthDayStarts = new java.util.HashSet<>();
         while (m.find()) {
+            monthDayStarts.add(m.start(1));
             addIfPlausible(out, expandYear(m.group(3)), monthNumber(m.group(1)), toInt(m.group(2)));
         }
 
         m = DAY_MONTH_YEAR.matcher(text);
         while (m.find()) {
+            // In "Reg 1  Sep 20, 2026" the month starts a month-day-year date; "1 Sep 20" is not a second one.
+            if (monthDayStarts.contains(m.start(2))) {
+                continue;
+            }
             addIfPlausible(out, expandYear(m.group(3)), monthNumber(m.group(2)), toInt(m.group(1)));
         }
         return out;

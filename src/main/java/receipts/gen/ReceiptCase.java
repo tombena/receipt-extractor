@@ -20,7 +20,10 @@ public record ReceiptCase(
         PaperWidth paperWidth,
         Rotation rotation,
         PaperCondition paperCondition,
-        ColorMode colorMode) {
+        ColorMode colorMode,
+        ItemLayout itemLayout,
+        DiscountStyle discountStyle,
+        SubtotalStyle subtotalStyle) {
 
     public enum DateFormat { MM_DD_YYYY, MM_DD_YY, M_D_YYYY, MM_DD_YYYY_DASH, MON_DD_YYYY, DOW_MON_D_YYYY, DD_MON_YYYY, MON_DD_YY_APOS, ISO }
 
@@ -47,11 +50,24 @@ public record ReceiptCase(
 
     public enum ColorMode { BW, GRAY }
 
+    /** How item lines print: name and amount; a quantity column; or a "2 @ 2.99" line under the name. */
+    public enum ItemLayout { NAME_AMOUNT, QTY_COLUMN, QTY_AT_PRICE }
+
+    /** NONE, or one discount line printed as -1.00, (1.00) or 1.00-; WITH_SAVINGS_SUMMARY adds "TOTAL SAVINGS" below the total. */
+    public enum DiscountStyle { NONE, MINUS, PARENS, TRAILING_MINUS, WITH_SAVINGS_SUMMARY }
+
+    /**
+     * SUBTOTAL: one subtotal line. FOOD_THEN_SUBTOTAL: "Food Sub-Total" before discounts, then "Sub-Total".
+     * MISPRINTED_ZERO: "Food Sub-Total" then a wrong "Sub-Total 0.00", as on a real receipt. NOT_PRINTED: none.
+     */
+    public enum SubtotalStyle { SUBTOTAL, FOOD_THEN_SUBTOTAL, MISPRINTED_ZERO, NOT_PRINTED }
+
     /** The model variables in record order, for pairwise selection. */
     public static List<Class<? extends Enum<?>>> variables() {
         return List.of(DateFormat.class, DateLabel.class, DatePosition.class, TimeFormat.class,
                 TimeRelation.class, DateCount.class, Decoy.class, MerchantType.class, PaperWidth.class,
-                Rotation.class, PaperCondition.class, ColorMode.class);
+                Rotation.class, PaperCondition.class, ColorMode.class, ItemLayout.class, DiscountStyle.class,
+                SubtotalStyle.class);
     }
 
     /** Builds a case from one value index per variable, in {@link #variables()} order. */
@@ -60,7 +76,8 @@ public record ReceiptCase(
                 DateFormat.values()[ix[0]], DateLabel.values()[ix[1]], DatePosition.values()[ix[2]],
                 TimeFormat.values()[ix[3]], TimeRelation.values()[ix[4]], DateCount.values()[ix[5]],
                 Decoy.values()[ix[6]], MerchantType.values()[ix[7]], PaperWidth.values()[ix[8]],
-                Rotation.values()[ix[9]], PaperCondition.values()[ix[10]], ColorMode.values()[ix[11]]);
+                Rotation.values()[ix[9]], PaperCondition.values()[ix[10]], ColorMode.values()[ix[11]],
+                ItemLayout.values()[ix[12]], DiscountStyle.values()[ix[13]], SubtotalStyle.values()[ix[14]]);
     }
 
     public Map<String, String> asMap() {
@@ -77,6 +94,9 @@ public record ReceiptCase(
         m.put("rotation", rotation.name());
         m.put("paperCondition", paperCondition.name());
         m.put("colorMode", colorMode.name());
+        m.put("itemLayout", itemLayout.name());
+        m.put("discountStyle", discountStyle.name());
+        m.put("subtotalStyle", subtotalStyle.name());
         return m;
     }
 }

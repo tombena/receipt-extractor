@@ -28,6 +28,8 @@ class GeneratedTextDateTest {
         for (ReceiptContent r : all()) {
             GroundTruth t = r.truth();
             assertEquals(t.subtotal().add(t.tax()).add(t.surcharge()).add(t.tip()), t.total(), "total arithmetic");
+            assertEquals(t.items().stream().map(ReceiptContent.Item::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .compareTo(t.subtotal()), 0, "items add up to the subtotal");
             assertTrue(!t.expectedDate().isAfter(TODAY), "expected date not in the future");
             assertTrue(t.dates().stream().anyMatch(d -> d.role().equals("purchase") && d.date().equals(t.expectedDate())));
             for (PrintedDate d : t.dates()) {

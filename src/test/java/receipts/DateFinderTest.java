@@ -67,6 +67,15 @@ class DateFinderTest {
     }
 
     @Test
+    void numberBeforeAMonthDayDateIsNotADay() {
+        // Found by the generator: "Reg 1  Sep 20, 2026" was also read as "1 Sep 20" = 2020-09-01.
+        assertEquals(LocalDate.of(2026, 9, 20), find("Store 245  Reg 1        Sep 20, 2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 2, 5), find("Store 847  Reg 2        FEB 05 '26").orElseThrow());
+        assertEquals(LocalDate.of(2026, 1, 26), find("Store 959  Reg 3 Jan 26, 2026").orElseThrow());
+        assertEquals(LocalDate.of(2026, 11, 26), find("26 Nov 2026").orElseThrow());
+    }
+
+    @Test
     void readsApostropheYear() {
         assertEquals(LocalDate.of(2026, 3, 4), find("MAR 04 '26").orElseThrow());
         assertEquals(LocalDate.of(2026, 3, 4), find("7:15p  Mar 4 ’26").orElseThrow());

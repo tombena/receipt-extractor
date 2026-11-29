@@ -28,13 +28,13 @@ import org.apache.pdfbox.rendering.PDFRenderer;
  *
  * <pre>
  * mvn -q compile exec:java -Dexec.mainClass=receipts.meta.MorphReceipts \
- *     -Dexec.args="--source=samples/receipt1.pdf --out=samples/morphs"
+ *     -Dexec.args="--source=real-samples/receipt1.pdf --out=real-samples/morphs"
  * </pre>
  *
  * The expected date is read from {@code expected-dates.csv} next to the source, or given with
  * {@code --expected=yyyy-MM-dd}. {@code --morphs=BLUR,JPEG_Q15} picks the changes; the default
  * is five: DOWNSCALE_50, BLUR, DARK_LOW_CONTRAST, JPEG_Q15, SKEW_3.
- * Keep the output inside samples/ when the source is a real receipt: it is git-ignored.
+ * Keep the output inside real-samples/ when the source is a real receipt: it is git-ignored.
  */
 public final class MorphReceipts {
 
@@ -52,7 +52,7 @@ public final class MorphReceipts {
             }
         }
         Path source = Path.of(require(opts, "source"));
-        Path out = Path.of(opts.getOrDefault("out", "samples/morphs"));
+        Path out = Path.of(opts.getOrDefault("out", "real-samples/morphs"));
         String expected = opts.containsKey("expected") ? opts.get("expected") : lookUpExpected(source);
         List<ImageMorph> morphs = opts.containsKey("morphs")
                 ? Arrays.stream(opts.get("morphs").split(",")).map(String::strip).map(ImageMorph::valueOf).toList()

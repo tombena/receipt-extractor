@@ -115,6 +115,9 @@ No generator code yet. Every value carries an evidence tag:
 | `discounts / voids / comps` | none; line discount; `Discounts Sub-Total 0.00` | **V** |
 | `currency_marker` | none; `$` on totals only; `USD` column header and `Total USD` | **V** |
 
+The extractor returns items with discounts as negative items, and checks them against the
+subtotal. See `docs/items-and-subtotal.md`.
+
 ### 2.6 Amounts
 
 | Variable | Values | Tag |

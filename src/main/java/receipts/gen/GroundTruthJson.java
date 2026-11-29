@@ -48,6 +48,7 @@ final class GroundTruthJson {
         }
         b.append("],\n");
         field(b, "subtotal", num(t.subtotal()));
+        field(b, "expectedSubtotal", t.expectedSubtotal() == null ? "null" : num(t.expectedSubtotal()));
         field(b, "taxRate", num(t.taxRate()));
         field(b, "tax", num(t.tax()));
         field(b, "surcharge", num(t.surcharge()));

@@ -12,7 +12,7 @@ Code: `src/test/java/receipts/MetamorphicTextTest.java` (text), `src/main/java/r
 
 ## 1. Text checks (offline, free)
 
-`MetamorphicTextTest` starts from the generated receipts of step 2 (76 pairwise cases x 2
+`MetamorphicTextTest` starts from the generated receipts of step 2 (85 pairwise cases x 2
 seeds, `today` = 2026-11-27). Each source receipt's `printedText` is transformed, and the
 follow-up goes through `DateFinder` and `ReceiptDateExtractor.choose` with no model date, as if
 OCI had read the changed text perfectly.
@@ -41,7 +41,7 @@ each in `DateFinderTest`:
 
 `MorphReceipts` takes one PDF and writes one changed copy per transformation, plus an
 `expected-dates.csv` that gives every copy the original's expected date. Copies of real
-receipts stay in the git-ignored `samples/`.
+receipts stay in the git-ignored `real-samples/`.
 
 | `ImageMorph` | Change |
 |---|---|
@@ -60,8 +60,8 @@ OCI transactions (more if a copy needs rotation retries).
 
 ```bash
 mvn -q compile exec:java -Dexec.mainClass=receipts.meta.MorphReceipts \
-    -Dexec.args="--source=samples/receipt1.pdf --out=samples/morphs"
-mvn verify -DskipUTs -Dreceipts.dir=samples/morphs
+    -Dexec.args="--source=real-samples/receipt1.pdf --out=real-samples/morphs"
+mvn verify -DskipUTs -Dreceipts.dir=real-samples/morphs
 ```
 
 Options: `--morphs=BLUR,PAGE_2X,...` picks transformations; `--expected=yyyy-MM-dd` gives the
