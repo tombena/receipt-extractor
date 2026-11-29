@@ -26,7 +26,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Usage: ReceiptDateExtractor <receipt.pdf> <compartment-ocid> [profile]
+ * Usage: ReceiptDateExtractor <receipt.pdf | folder>... <compartment-ocid> [profile]
+ *
+ * Several PDFs (or a folder of them) run at the same time, up to {@code -Dreceipts.concurrency}
+ * at once (see {@link BatchExtractor}); results print in input order.
  *
  * Sends the PDF inline to OCI Document Understanding (document type RECEIPT,
  * key-value + text extraction) in one analyzeDocument call. Returns the oldest date on
@@ -41,37 +44,83 @@ import java.util.Optional;
 public final class ReceiptDateExtractor {
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) {
-            System.err.println("Usage: ReceiptDateExtractor <receipt.pdf> <compartment-ocid> [profile]");
+        int ocid = -1;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].startsWith("ocid1.")) {
+                ocid = i;
+                break;
+            }
+        }
+        if (ocid < 1) {
+            System.err.println("Usage: ReceiptDateExtractor <receipt.pdf | folder>... <compartment-ocid> [profile]");
+            System.err.println("       -Dreceipts.concurrency=N runs up to N receipts at once (default "
+                    + BatchExtractor.DEFAULT_CONCURRENCY + ")");
             System.exit(2);
         }
-        Path pdf = Path.of(args[0]);
-        String compartmentId = args[1];
-        String profile = args.length > 2 ? args[2] : "DEFAULT";
+        List<Path> inputs = new ArrayList<>();
+        for (int i = 0; i < ocid; i++) {
+            inputs.add(Path.of(args[i]));
+        }
+        String compartmentId = args[ocid];
+        String profile = args.length > ocid + 1 ? args[ocid + 1] : "DEFAULT";
+        List<Path> pdfs = BatchExtractor.pdfsIn(inputs);
+        int concurrency = BatchExtractor.concurrency();
 
         ConfigFileReader.ConfigFile config = ConfigFileReader.parseDefault(profile);
         ConfigFileAuthenticationDetailsProvider auth = new ConfigFileAuthenticationDetailsProvider(config);
 
+        long start = System.nanoTime();
+        List<BatchExtractor.Result> results;
         try (AIServiceDocumentClient client = AIServiceDocumentClient.builder().build(auth)) {
-            Extraction ex = extractWithRotationRetry(client, pdf, compartmentId, new DateFinder());
+            results = BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId));
+        }
+        long seconds = Math.round((System.nanoTime() - start) / 1e9);
 
-            System.out.println("File:                  " + pdf.getFileName());
-            System.out.println("Model TransactionDate: " + (ex.rawModelDate == null ? "(none)" : ex.rawModelDate));
-            System.out.println("Parsed date:           " + ex.date.map(LocalDate::toString).orElse("(not found)"));
-            System.out.println("Source:                " + ex.source);
-            System.out.println("OCI calls:             " + ex.calls);
-            ex.errors.forEach(e -> System.out.println("OCI error:             " + e));
-            System.out.println("Items:");
-            ex.items.items.forEach(i -> System.out.println("  " + i));
-            System.out.println("Items sum:             " + ex.items.itemsSum);
-            System.out.println("Subtotal:              " + ex.items.subtotal.map(Object::toString).orElse("(not found)"));
-            System.out.println("Check:                 " + ex.items.check
-                    + (ex.items.gap == null ? "" : " (subtotal - items = " + ex.items.gap + ")"));
-            ex.items.notes.forEach(n -> System.out.println("Note:                  " + n));
-            if (ex.date.isEmpty()) {
-                System.out.println("OCR lines:");
-                ex.ocrLines.forEach(l -> System.out.println("  " + l));
+        int found = 0;
+        int failed = 0;
+        for (int i = 0; i < results.size(); i++) {
+            if (i > 0) {
+                System.out.println();
             }
+            BatchExtractor.Result r = results.get(i);
+            if (!r.ok()) {
+                failed++;
+                System.out.println("File:                  " + r.pdf().getFileName());
+                System.out.println("Failed:                " + r.error());
+                continue;
+            }
+            if (r.extraction().date.isPresent()) {
+                found++;
+            }
+            print(r.pdf(), r.extraction());
+        }
+        if (results.size() > 1) {
+            System.out.println();
+            System.out.printf("%d receipts, %d with a date, %d failed, %d s (up to %d at once)%n",
+                    results.size(), found, failed, seconds, concurrency);
+        }
+        if (failed > 0) {
+            System.exit(1);
+        }
+    }
+
+    private static void print(Path pdf, Extraction ex) {
+        System.out.println("File:                  " + pdf.getFileName());
+        System.out.println("Model TransactionDate: " + (ex.rawModelDate == null ? "(none)" : ex.rawModelDate));
+        System.out.println("Parsed date:           " + ex.date.map(LocalDate::toString).orElse("(not found)"));
+        System.out.println("Source:                " + ex.source);
+        System.out.println("OCI calls:             " + ex.calls);
+        ex.errors.forEach(e -> System.out.println("OCI error:             " + e));
+        System.out.println("Items:");
+        ex.items.items.forEach(i -> System.out.println("  " + i));
+        System.out.println("Items sum:             " + ex.items.itemsSum);
+        System.out.println("Subtotal:              " + ex.items.subtotal.map(Object::toString).orElse("(not found)"));
+        System.out.println("Check:                 " + ex.items.check
+                + (ex.items.gap == null ? "" : " (subtotal - items = " + ex.items.gap + ")"));
+        ex.items.notes.forEach(n -> System.out.println("Note:                  " + n));
+        if (ex.date.isEmpty()) {
+            System.out.println("OCR lines:");
+            ex.ocrLines.forEach(l -> System.out.println("  " + l));
         }
     }
 
@@ -93,10 +142,17 @@ public final class ReceiptDateExtractor {
         void sleep(long millis) throws InterruptedException;
     }
 
+    /**
+     * Production waits: each wait plus up to half again at random, so receipts running in
+     * parallel that get throttled together don't all retry at the same instant.
+     */
+    static final Sleeper JITTERED_SLEEP =
+            ms -> Thread.sleep(ms + java.util.concurrent.ThreadLocalRandom.current().nextLong(ms / 2 + 1));
+
     static Extraction extractWithRotationRetry(
             AIServiceDocumentClient client, Path pdf, String compartmentId, DateFinder finder) throws Exception {
         return extractWithRotationRetry(
-                bytes -> analyze(client, bytes, compartmentId), Files.readAllBytes(pdf), finder, Thread::sleep);
+                bytes -> analyze(client, bytes, compartmentId), Files.readAllBytes(pdf), finder, JITTERED_SLEEP);
     }
 
     /**

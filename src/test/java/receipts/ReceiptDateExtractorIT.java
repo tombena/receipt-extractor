@@ -27,14 +27,16 @@ import org.junit.jupiter.api.TestFactory;
  * A missing PDF is skipped, not failed.
  *
  * Items and subtotal are checked against {@code expected-items.csv} in the same folder, when it exists.
- * Each PDF is sent to OCI once per run: the date and items tests share the result.
+ * Each PDF is sent to OCI once per run: before the tests, every PDF named in either file is run
+ * in parallel (up to {@code -Dreceipts.concurrency}, default 4), and the date and items tests check
+ * the stored results. Output stays in file order, however the OCI calls finish.
  */
 class ReceiptDateExtractorIT {
 
     private static AIServiceDocumentClient client;
     private static String compartmentId;
     private static Path receiptsDir;
-    private static final java.util.Map<String, ReceiptDateExtractor.Extraction> RESULTS = new java.util.HashMap<>();
+    private static final java.util.Map<String, BatchExtractor.Result> RESULTS = new java.util.HashMap<>();
 
     @BeforeAll
     static void setUp() throws Exception {
@@ -46,6 +48,33 @@ class ReceiptDateExtractorIT {
         ConfigFileReader.ConfigFile config =
                 ConfigFileReader.parseDefault(System.getProperty("oci.profile", "DEFAULT"));
         client = AIServiceDocumentClient.builder().build(new ConfigFileAuthenticationDetailsProvider(config));
+        runAllInParallel();
+    }
+
+    /** Sends every PDF named in the CSVs (and present) to OCI, up to receipts.concurrency at once. */
+    private static void runAllInParallel() throws Exception {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        Path dates = receiptsDir.resolve("expected-dates.csv");
+        if (Files.exists(dates)) {
+            for (String line : Files.readAllLines(dates)) {
+                String trimmed = line.strip();
+                if (!trimmed.isEmpty() && !trimmed.startsWith("#")) {
+                    names.add(trimmed.split(",")[0].strip());
+                }
+            }
+        }
+        Path items = receiptsDir.resolve("expected-items.csv");
+        if (Files.exists(items)) {
+            ExpectedItems.read(items).forEach(e -> names.add(e.fileName()));
+        }
+        List<Path> pdfs = names.stream().map(receiptsDir::resolve).filter(Files::exists).toList();
+        int concurrency = BatchExtractor.concurrency();
+        long start = System.nanoTime();
+        for (BatchExtractor.Result r : BatchExtractor.run(pdfs, concurrency, BatchExtractor.oci(client, compartmentId))) {
+            RESULTS.put(r.pdf().toString(), r);
+        }
+        System.out.printf("Ran %d receipts through OCI in %.1f s, up to %d at once%n",
+                pdfs.size(), (System.nanoTime() - start) / 1e9, concurrency);
     }
 
     @AfterAll
@@ -116,13 +145,15 @@ class ReceiptDateExtractorIT {
                 }));
     }
 
-    /** One OCI run per PDF, shared by the date and items tests. */
+    /** The stored result for a PDF, shared by the date and items tests. */
     private static ReceiptDateExtractor.Extraction extraction(Path pdf) throws Exception {
-        ReceiptDateExtractor.Extraction ex = RESULTS.get(pdf.toString());
-        if (ex == null) {
-            ex = ReceiptDateExtractor.extractWithRotationRetry(client, pdf, compartmentId, new DateFinder());
-            RESULTS.put(pdf.toString(), ex);
+        BatchExtractor.Result r = RESULTS.get(pdf.toString());
+        if (r == null) {
+            throw new IllegalStateException("No OCI result for " + pdf + " (not run before the tests)");
         }
-        return ex;
+        if (!r.ok()) {
+            throw r.error();
+        }
+        return r.extraction();
     }
 }

@@ -93,6 +93,8 @@ receipt1-upside-down.pdf,2026-01-15
 
 Each line becomes one test. Rotated copies of the same receipt expect the same date.
 
+Before the tests, every PDF is sent to OCI in parallel, up to 4 at once by default. Change it with `-Dreceipts.concurrency=N` (1 runs them one at a time). Output stays in file order.
+
 Expected items go in `real-samples/expected-items.csv`: file name, item count (discounts included), items sum, and the printed subtotal (empty when none is printed):
 
 ```csv
@@ -140,4 +142,10 @@ mvn verify -DskipUTs -Dreceipts.dir=real-samples/morphs
 
 ```bash
 mvn -q compile exec:java -Dexec.args="receipt.pdf <compartment-ocid>"
+```
+
+Several PDFs, or a folder of them, run in parallel (up to 4 at once, or `-Dreceipts.concurrency=N`) and print in the order given, a folder's PDFs sorted by name:
+
+```bash
+mvn -q compile exec:java -Dexec.args="real-samples/ <compartment-ocid>"
 ```

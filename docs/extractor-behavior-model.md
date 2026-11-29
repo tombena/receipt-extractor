@@ -2,10 +2,10 @@
 
 Step 3 of model-based testing. It models how `ReceiptDateExtractor` behaves for one receipt
 PDF, as a small state machine, and tests every path through it offline, with OCI replaced
-by scripted answers.
+by scripted answers. Section 5 covers running many receipts at once with `BatchExtractor`.
 
-Code: `ReceiptDateExtractor.extractWithRotationRetry` and `ReceiptDateExtractor.choose`.
-Tests: `src/test/java/receipts/ExtractorPathsTest.java` and `ReceiptDateExtractorChooseTest.java`.
+Code: `ReceiptDateExtractor.extractWithRotationRetry`, `ReceiptDateExtractor.choose` and `BatchExtractor.run`.
+Tests: `src/test/java/receipts/ExtractorPathsTest.java`, `ReceiptDateExtractorChooseTest.java` and `BatchExtractorTest.java`.
 
 ---
 
@@ -51,6 +51,7 @@ stateDiagram-v2
 | Orientation order | 0, 180, 90, 270 degrees (upside-down photos are the most common problem) |
 | Temporary errors | HTTP 429, 5xx, and errors with no HTTP status (network, timeout) |
 | Retries per orientation | 2, after waiting 1 s and then 3 s |
+| Jitter | real runs add up to half of each wait at random (1 to 1.5 s, then 3 to 4.5 s), so receipts running in parallel that get throttled together don't retry at the same instant; the offline tests record the exact 1 s and 3 s |
 | Other errors (e.g. HTTP 400) | not retried; the orientation counts as "no date" |
 | Stop condition | the first orientation that yields a date |
 | `calls` | every OCI request, retries included: 1 at best, 12 at worst (4 orientations x 3 tries) |
@@ -103,7 +104,36 @@ Named tests cover the readable cases: an upright receipt, an upside-down one fou
 second call, throttling, a bad request, a network error, nothing found, the 12-request
 worst case, an interrupted wait, and the known limit below.
 
-## 5. Do the tests catch bugs?
+## 5. Many receipts at once
+
+`BatchExtractor.run` takes a list of PDFs and runs the single-receipt machine above on each,
+several at the same time. The CLI uses it for several PDFs or a folder, and
+`ReceiptDateExtractorIT` uses it to send every PDF to OCI before its tests check the results.
+
+| Rule | Value |
+|---|---|
+| Concurrency cap | `-Dreceipts.concurrency=N`, default 4; must be 1 or more (1 runs one receipt at a time) |
+| Workers | a fixed pool of N threads (fewer when there are fewer receipts); each runs one receipt at a time |
+| OCI calls in flight | at most N, retries included, because each receipt still tries its orientations and retries one after another |
+| OCI client | one `AIServiceDocumentClient` shared by all workers (OCI SDK clients are thread-safe); one shared `DateFinder` (immutable) |
+| Order | results come back in input order, however the calls finish; a folder gives its `*.pdf` files sorted by name, not subfolders |
+| Failures | a receipt that throws (an unreadable file, say) gets a result carrying the error; the other receipts are not affected. The CLI exits with code 1 when any receipt failed |
+| Output | the CLI prints each receipt in input order, then one summary line; the IT prints the total time and cap before its tests |
+
+`BatchExtractorTest` checks this offline with stubbed work:
+
+| Test | Checks |
+|---|---|
+| `neverRunsMoreThanTheCapAtOnceAndDoesReachIt` | 20 receipts at cap 4: exactly 4 in flight at the peak; the first 4 wait for each other, so the test proves they overlap |
+| `capOfOneRunsOneAtATime` | cap 1 never has 2 in flight |
+| `resultsComeBackInInputOrderWhateverFinishesFirst` | later receipts finish first, yet results keep input order |
+| `oneFailingReceiptDoesNotAffectTheOthers` | receipt 4 of 8 throws; it carries that error and the other 7 succeed |
+| `realExtractorRunsInParallelWithAStubbedAnalyzer` | the real `extractWithRotationRetry` on 10 receipts at cap 3 with one shared stub `Analyzer`: never more than 3 OCI calls in flight |
+| `concurrencyComesFromThePropertyOrDefaultsToFour` | default 4; 0 and non-numbers are rejected |
+| `emptyListGivesNoResults` | no receipts, no results |
+| `folderGivesItsPdfsSortedByName` | a folder gives its PDFs (any case of `.pdf`) sorted by name, skips other files and subfolders, and a file argument is kept as is |
+
+## 6. Do the tests catch bugs?
 
 The code was broken on purpose and the path tests rerun:
 
@@ -112,14 +142,17 @@ The code was broken on purpose and the path tests rerun:
 | Retry every error, including HTTP 400 | 446 of 775 |
 | Try orientations in the order 0, 90, 180, 270 | 763 of 775 |
 
-## 6. Evidence from real receipts (2026-11-28)
+## 7. Evidence from real receipts (2026-11-28)
 
 All 12 real sample PDFs (3 receipts x 4 orientations) pass with the current extractor. The
 model's `TransactionDate` agreed with the OCR text on every one. 2 of the 12 needed a second
 call after rotating 180 degrees, and none needed a third. The real samples are private and
 are not in this repository.
 
-## 7. Known limits
+On 2026-11-29, running the same 12 PDFs 4 at a time took 42.8 s, against 137.5 s one at a
+time, and all of them still passed.
+
+## 8. Known limits
 
 - **A plausible but wrong date stops the rotations.** If the first orientation's garbled text
   happens to parse as a date, the extractor returns it and never rotates.
@@ -130,3 +163,6 @@ are not in this repository.
 - **The SDK may retry too.** The OCI Java SDK can retry some errors itself, so the
   extractor's retries likely start after the SDK gives up. The scripted tests do not cover
   the SDK's own retries.
+- **One slow receipt sets the floor.** Parallelism is across receipts, not across one
+  receipt's orientations, so a receipt that needs all four orientations (or long retry waits)
+  takes as long as before, and a batch can't finish sooner than its slowest receipt.
