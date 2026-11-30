@@ -42,4 +42,33 @@ class SavedOciResponseTest {
         assertEquals(ItemFinder.Check.INCOMPLETE, r.check);
         assertTrue(r.notes.stream().anyMatch(n -> n.contains("Brownie Sundae") && n.contains("did not list")));
     }
+
+    /**
+     * Generated demo case 5 of seed 42, photographed sideways. OCI names one item ("Brownie Sundae")
+     * with no amount and lists nothing else, so every item comes from the printed rows. Printed:
+     * Brownie Sundae 8.00, Iced Tea 3.25, Spicy Miso Ramen 16.00, Draft IPA 7.00, Member Savings -2.00,
+     * Subtotal 32.25.
+     */
+    @Test
+    void itemsComeFromThePrintedRowsWhenOciGivesNoAmounts() throws Exception {
+        Items r = items("generated-demo-005-no-item-amounts.json");
+        assertEquals(List.of("Brownie Sundae", "Iced Tea", "Spicy Miso Ramen", "Draft IPA", "Member Savings"),
+                r.items.stream().map(ReceiptItem::name).toList(), r.notes.toString());
+        assertEquals(new BigDecimal("32.25"), r.itemsSum);
+        assertEquals(ItemFinder.Check.BALANCED, r.check);
+    }
+
+    /**
+     * Generated demo case 15 of seed 42, photographed sideways at an angle: the price column sits a
+     * whole row above its labels, and the line boxes are taller than the row pitch. OCI's OCR also
+     * drops the "Spicy Miso Ramen 16.00" line and the minus of "Instant Savings 0.50-", so the two
+     * items left must still be paired right: 1/2 lb Burger 13.50 and Instant Savings -0.50.
+     */
+    @Test
+    void priceColumnOneRowOffIsPairedWithTheRightLabels() throws Exception {
+        Items r = items("generated-demo-015-skewed-price-column.json");
+        assertEquals(List.of(new BigDecimal("13.50"), new BigDecimal("-0.50")),
+                r.items.stream().map(ReceiptItem::lineTotal).toList(), r.items.toString());
+        assertEquals(ItemFinder.Check.INCOMPLETE, r.check);
+    }
 }

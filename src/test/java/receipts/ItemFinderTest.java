@@ -285,4 +285,21 @@ class ItemFinderTest {
         assertEquals(4, r.items.size());
         assertEquals(Check.BALANCED, r.check);
     }
+
+    @Test
+    void itemsAreFoundWhenOciGivesNoAmounts() {
+        // OCI named one item but gave it no amount, and listed nothing else.
+        Items r = ItemFinder.find(List.of(new OciItem("Lentil Soup", null, null, null)), List.of(),
+                List.of("Corner Bistro", "(555) 010-2233", "Guests: 2", "Lentil Soup 6.50", "Flatbread 9.25",
+                        "Member Savings 1.00-", "Subtotal 14.75", "Tax 1.18", "Total 15.93"));
+        assertEquals(List.of("Lentil Soup", "Flatbread", "Member Savings"), r.items.stream().map(ReceiptItem::name).toList());
+        assertEquals(Check.BALANCED, r.check);
+    }
+
+    @Test
+    void itemsAreFoundWhenOciListsNone() {
+        Items r = ItemFinder.find(List.of(), List.of("8.40"), List.of("Check #12", "Veggie Wrap 8.40", "Subtotal 8.40", "Total 9.15"));
+        assertEquals(1, r.items.size());
+        assertEquals(Check.BALANCED, r.check);
+    }
 }

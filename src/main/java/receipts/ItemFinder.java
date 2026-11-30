@@ -160,6 +160,9 @@ final class ItemFinder {
             }
             placed.add(new Placed(it, row == null ? Integer.MAX_VALUE : row.index()));
         }
+        // Where OCI's items start on the page. When OCI gave no item with an amount, the top of the
+        // page, so the printed items can still be found.
+        int firstOciRow = placed.isEmpty() ? -1 : placed.stream().mapToInt(Placed::row).min().getAsInt();
 
         // Subtotal candidates, in the order they are printed. OCI's values count only if printed.
         int lastSubtotalRow = Integer.MAX_VALUE;
@@ -207,10 +210,11 @@ final class ItemFinder {
             usedRows.add(r.index());
         }
 
-        // Priced rows OCI missed, between its first item and the first subtotal, tax or total row.
+        // Priced rows OCI missed, between its first item (or the top, when OCI gave no item with an
+        // amount) and the first subtotal, tax or total row.
         // Skipped when OCI's items already equal a printed subtotal: then nothing is missing, and the
         // other priced rows are modifiers or summaries.
-        int firstItemRow = placed.stream().mapToInt(Placed::row).min().orElse(Integer.MAX_VALUE);
+        int firstItemRow = firstOciRow;
         BigDecimal ociSum = placed.stream().map(pl -> pl.item().lineTotal()).reduce(BigDecimal.ZERO, BigDecimal::add);
         boolean ociBalances = !placed.isEmpty() && candidates.stream().anyMatch(c -> c.compareTo(ociSum) == 0);
         for (Row r : priced) {

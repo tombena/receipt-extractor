@@ -67,14 +67,16 @@ final class Rows {
             String text = reversed ? unflip(line.getText()) : line.getText();
             placed.add(new Placed(text, cx * dirX + cy * dirY, cx * downX + cy * downY, height));
         }
+        placed = alignPriceColumn(placed);
         placed.sort(Comparator.comparingDouble(Placed::down));
 
+        double pitch = labelPitch(placed);
         List<List<Placed>> groups = new ArrayList<>();
         for (Placed p : placed) {
             List<Placed> last = groups.isEmpty() ? null : groups.get(groups.size() - 1);
             if (last != null) {
                 Placed first = last.get(0);
-                double tolerance = 0.5 * Math.max(first.height(), p.height());
+                double tolerance = 0.5 * Math.min(Math.max(first.height(), p.height()), pitch);
                 if (Math.abs(p.down() - first.down()) <= tolerance) {
                     last.add(p);
                     continue;
@@ -96,6 +98,89 @@ final class Rows {
             rows.add(row(text.toString(), rows.size()));
         }
         return Optional.of(rows);
+    }
+
+    /**
+     * The usual distance between one text row and the next, from the lines that hold no amount. On a
+     * skewed photo the line boxes are taller than this, so the row tolerance must not exceed it.
+     */
+    private static double labelPitch(List<Placed> sorted) {
+        List<Double> gaps = new ArrayList<>();
+        double previous = Double.NaN;
+        for (Placed p : sorted) {
+            if (p.text().isBlank() || Amounts.last(p.text()).isPresent()) {
+                continue;
+            }
+            if (!Double.isNaN(previous) && p.down() - previous > 1e-3) {
+                gaps.add(p.down() - previous);
+            }
+            previous = p.down();
+        }
+        if (gaps.size() < 3) {
+            return Double.MAX_VALUE;
+        }
+        gaps.sort(null);
+        return gaps.get(gaps.size() / 2);
+    }
+
+    /**
+     * On a photo taken at an angle, the price column can sit a whole row above or below its labels,
+     * so every price lands on the row of the wrong label. This finds the shift that lines the prices
+     * up with labels and applies it to the price lines, but only when the prices are clearly off as
+     * they are: the shift must line up more prices, and halve the total distance to the nearest label.
+     */
+    private static List<Placed> alignPriceColumn(List<Placed> placed) {
+        List<Placed> prices = placed.stream().filter(p -> Amounts.isOnlyAmount(p.text())).toList();
+        List<Placed> labels = placed.stream()
+                .filter(p -> !p.text().isBlank() && Amounts.last(p.text()).isEmpty()).toList();
+        if (prices.size() < 2 || labels.isEmpty()) {
+            return placed;
+        }
+        double[] heights = placed.stream().mapToDouble(Placed::height).sorted().toArray();
+        double lineHeight = heights[heights.length / 2];
+        double bestShift = 0;
+        double[] none = fit(prices, labels, 0, lineHeight);
+        double[] best = none;
+        for (Placed p : prices) {
+            for (Placed l : labels) {
+                double shift = l.down() - p.down();
+                if (Math.abs(shift) > 2 * lineHeight) {
+                    continue;
+                }
+                double[] f = fit(prices, labels, shift, lineHeight);
+                boolean closer = f[1] < best[1] - 1e-9
+                        || (Math.abs(f[1] - best[1]) <= 1e-9 && Math.abs(shift) < Math.abs(bestShift));
+                if (f[0] > best[0] || (f[0] == best[0] && closer)) {
+                    best = f;
+                    bestShift = shift;
+                }
+            }
+        }
+        if (bestShift == 0 || best[0] <= none[0] || best[1] >= 0.5 * none[1]) {
+            return placed;
+        }
+        List<Placed> out = new ArrayList<>();
+        for (Placed p : placed) {
+            out.add(prices.contains(p) ? new Placed(p.text(), p.along(), p.down() + bestShift, p.height()) : p);
+        }
+        return out;
+    }
+
+    /** {prices within a quarter line of a label, summed distance to the nearest label (capped at a line)}. */
+    private static double[] fit(List<Placed> prices, List<Placed> labels, double shift, double lineHeight) {
+        double aligned = 0;
+        double distance = 0;
+        for (Placed p : prices) {
+            double nearest = lineHeight;
+            for (Placed l : labels) {
+                nearest = Math.min(nearest, Math.abs(p.down() + shift - l.down()));
+            }
+            if (nearest <= 0.25 * lineHeight) {
+                aligned++;
+            }
+            distance += nearest;
+        }
+        return new double[] {aligned, distance};
     }
 
     /**

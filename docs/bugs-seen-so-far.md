@@ -21,6 +21,8 @@ the examples use made-up values.
 | 13 | 2026-11-29 | Real receipts (OCI) | With no Subtotal label, summary lines and a service charge were added as items | not committed yet |
 | 14 | 2026-11-29 | Real receipts (OCI) | A price column half a row off its labels, and a price read upside down, lost an item | not committed yet |
 | 15 | 2026-11-29 | Real receipts (OCI) | A date OCR split into two overlapping pieces was not read, and a yearless `TransactionDate` won | not committed yet |
+| 16 | 2026-11-30 | Generated demo receipts (OCI) | No items found when OCI listed items without amounts, or none | not committed yet |
+| 17 | 2026-11-30 | Generated demo receipts (OCI) | A price column a whole row off its labels paired prices with the wrong labels | not committed yet |
 
 ---
 
@@ -212,6 +214,43 @@ extractor fell back to OCI's `TransactionDate`, a wrong date.
 **Fix:** two lines on the same row whose boxes overlap are joined, keeping the shared
 characters once (`4/2` + `2/27` = `4/2/27`), and the joined text is searched for dates too.
 Unit test: `textSplitIntoTwoOverlappingLinesIsJoined`.
+
+---
+
+## 16. No items found when OCI gave none with an amount
+
+**Seen on:** 3 of 20 generated demo receipts. OCI listed one item name with no amount, or a
+nameless item with no amount, or no `Items` at all. The receipts print every item clearly.
+
+**Cause:** items OCI missed were searched for only below OCI's first item found on the page.
+With no OCI item that has an amount, there was no starting row, so nothing was searched. This was
+the known limit "missed items are found only after OCI's first item".
+
+**Fix:** when OCI gives no item with an amount, the search starts at the top of the page and
+still stops at the first subtotal, tax or total row. Unit tests: `itemsAreFoundWhenOciGivesNoAmounts`,
+`itemsAreFoundWhenOciListsNone`; saved response: `itemsComeFromThePrintedRowsWhenOciGivesNoAmounts`;
+and a fourth simulated OCI answer in `GeneratedTextItemsTest` that names one item with no amount.
+
+---
+
+## 17. A price column a whole row off its labels
+
+**Seen on:** a generated demo receipt photographed sideways at an angle. Every price sits one row
+above its label, and the line boxes are taller than the distance between rows, so neighbouring
+rows ran together. `Instant Savings` and `Sales Tax` became one row, and the tax was read as the
+discount.
+
+**Cause:** rows are lines within half a line height of each other. With a whole-row offset, each
+price is nearest the wrong label; with tall boxes, half a line height spans two rows.
+
+**Fix:** when the prices are clearly off their labels (a shift lines up more of them and halves
+the total distance), the price lines are shifted by that amount before rows are formed; and the
+row tolerance is never more than half the usual distance between text rows. Saved response:
+`priceColumnOneRowOffIsPairedWithTheRightLabels`.
+
+**Still failing on that receipt:** OCI's OCR left out a whole item line (`Spicy Miso Ramen 16.00`)
+and the minus of `0.50-`, so the items there can't add up. The result is `INCOMPLETE`, since no
+subtotal is printed.
 
 ---
 

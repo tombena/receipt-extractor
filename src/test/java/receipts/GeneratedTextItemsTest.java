@@ -21,9 +21,8 @@ import receipts.gen.ReceiptContent.Item;
 
 /**
  * Free, offline tier for items: generated receipt text goes straight into {@link ItemFinder} as perfect
- * OCR, together with a simulated OCI model answer. Two simulated models bracket what OCI can do:
- * one that reads every item (discounts included) and the subtotal, and one that misses the discount
- * and the subtotal, so the OCR text has to supply them.
+ * OCR, together with a simulated OCI model answer, from one that reads everything to one that gives
+ * only an item name with no amount, so the OCR text has to supply what is missing.
  */
 class GeneratedTextItemsTest {
 
@@ -36,7 +35,9 @@ class GeneratedTextItemsTest {
         /** Only the bought items (no discount line) and no subtotal field. */
         MISSES_DISCOUNT_AND_SUBTOTAL,
         /** Leaves out the last bought item (when there are two or more) and the first item's name, as seen on OCI. */
-        MISSES_AN_ITEM_AND_A_NAME
+        MISSES_AN_ITEM_AND_A_NAME,
+        /** Names the first item only, with no amount, and no subtotal field, as OCI did on some generated receipts. */
+        NAMES_WITHOUT_AMOUNTS
     }
 
     @ParameterizedTest
@@ -88,6 +89,10 @@ class GeneratedTextItemsTest {
 
     private static List<OciItem> ociAnswer(GroundTruth t, SimulatedOci oci) {
         List<OciItem> out = new ArrayList<>();
+        if (oci == SimulatedOci.NAMES_WITHOUT_AMOUNTS) {
+            out.add(new OciItem(t.items().get(0).name(), null, null, null));
+            return out;
+        }
         List<Item> bought = t.items().stream().filter(i -> i.price().signum() > 0).toList();
         for (Item i : t.items()) {
             boolean isDiscount = i.price().signum() < 0;
@@ -104,7 +109,8 @@ class GeneratedTextItemsTest {
     }
 
     private static List<String> ociSubtotals(GroundTruth t, SimulatedOci oci) {
-        if (oci == SimulatedOci.MISSES_DISCOUNT_AND_SUBTOTAL || t.expectedSubtotal() == null) {
+        if (oci == SimulatedOci.MISSES_DISCOUNT_AND_SUBTOTAL || oci == SimulatedOci.NAMES_WITHOUT_AMOUNTS
+                || t.expectedSubtotal() == null) {
             return List.of();
         }
         return List.of(t.expectedSubtotal().toPlainString());

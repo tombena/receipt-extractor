@@ -28,7 +28,9 @@ the date.
   rotation. Lines on the same row (within half a line height) are joined. Without positions, as
   in the offline text tests, a price on its own line joins the label line above it. On a tilted
   photo the price column can sit half a row off its labels; rows that alternate label, price,
-  label, price are then paired, each price taking the label on the side with the smaller gaps. A
+  label, price are then paired, each price taking the label on the side with the smaller gaps.
+  When the whole price column sits a row off (a skewed photo), the price lines are shifted back
+  first, and rows never span more than half the usual distance between text rows. A
   price OCI read upside down (`S9'h$`) is turned back into `$4.65`.
 
 - **Items** come from OCI's `Items` field (`ItemName`, `ItemQuantity`, `ItemPrice`,
@@ -37,7 +39,8 @@ the date.
   item with no amount is skipped. An item whose amount isn't in the OCR text is kept, with a note.
   An item OCI gives no name takes the printed label on its row, or the row above when its row is
   a quantity line such as `2 @ 11.50`.
-- **Items OCI missed.** A priced row below OCI's first item and above the first subtotal, tax,
+- **Items OCI missed.** A priced row below OCI's first item (or anywhere from the top of the page,
+  when OCI gives no item with an amount) and above the first subtotal, tax,
   fee, service charge or total row is added as an item, with a note, unless it is already an
   item or a discount. Its quantity and unit price come from `2 @ 11.50` or a quantity column.
   Nothing is added when OCI's items already equal a printed subtotal. Rows that are not added:
@@ -62,10 +65,10 @@ the date.
 | Test | What it covers | Cost |
 |---|---|---|
 | `RowsTest` | Pairing labels and prices by position on a page photographed at 0, 90, 180 and 270 degrees | `mvn test` |
-| `SavedOciResponseTest` | A real OCI response for a generated, upside-down receipt (`src/test/resources/oci/`), with an item OCI missed and an item without a name | `mvn test` |
+| `SavedOciResponseTest` | Real OCI responses for 3 generated receipts (`src/test/resources/oci/`): upside down with an item OCI missed and an item without a name; items with no amounts; a price column a row off its labels | `mvn test` |
 | `AmountsTest` | Reading amounts: `$`, thousands separators, the three negative styles, and things that are not amounts (times, dates, phone numbers, SKUs, reference numbers) | `mvn test` |
 | `ItemFinderTest` | One test per layout: balanced, unbalanced, misprinted 0.00, only 0.00, subtotal not printed, OCI subtotal not printed, discounts from OCI and from OCR, savings summary, quantity and unit price | `mvn test` |
-| `GeneratedTextItemsTest` | All 85 pairwise generated cases × 5 seeds (425 receipts), with three simulated OCI answers. One reads everything. One misses the discount and the subtotal. One leaves out an item and the first item's name. In the last two, the OCR text has to supply what is missing. Item names are checked too. | `mvn test` |
+| `GeneratedTextItemsTest` | All 85 pairwise generated cases × 5 seeds (425 receipts), with four simulated OCI answers. One reads everything. One misses the discount and the subtotal. One leaves out an item and the first item's name. One names a single item with no amount. In the last three, the OCR text has to supply what is missing. Item names are checked too. | `mvn test` |
 | `RealCapturesTest` | OCI responses saved from the real receipts by `DumpOciResult`, checked against `real-samples/expected-items.csv` and `expected-dates.csv`. Offline, skipped on a fresh clone. | `mvn test` |
 | `ReceiptDateExtractorIT` | Real or generated PDFs through OCI, checked against `expected-items.csv` in the same folder. Each PDF is sent once per run, shared with the date test. | OCI |
 
@@ -104,9 +107,9 @@ items wins" failed 300.
 
 ## 5. Known limits
 
-- **Missed items are found only after OCI's first item.** If OCI misses the first item, or
-  returns no `Items` field at all, nothing finds it. With a printed subtotal the check then says
-  `UNBALANCED`; without one it says `INCOMPLETE` and the missing item goes unnoticed.
+- **A line OCI's OCR leaves out can't be found.** On one skewed generated photo the OCR text has
+  no trace of one item line; with no printed subtotal, the result is `INCOMPLETE` and the missing
+  item goes unnoticed.
 - **OCI discount behavior is untested.** None of the 19 real receipts has a discount, so it is
   still unknown whether OCI lists discounts as items, with what sign, or not at all. Both cases
   are handled, but only simulated so far.
