@@ -58,9 +58,10 @@ public record ReceiptCase(
 
     /**
      * SUBTOTAL: one subtotal line. FOOD_THEN_SUBTOTAL: "Food Sub-Total" before discounts, then "Sub-Total".
-     * MISPRINTED_ZERO: "Food Sub-Total" then a wrong "Sub-Total 0.00", as on a real receipt. NOT_PRINTED: none.
+     * MISPRINTED_ZERO: "Food Sub-Total" then a wrong "Sub-Total 0.00", as on a real receipt. A subtotal is
+     * always printed, so every generated receipt can be checked (receipts without one are tested offline).
      */
-    public enum SubtotalStyle { SUBTOTAL, FOOD_THEN_SUBTOTAL, MISPRINTED_ZERO, NOT_PRINTED }
+    public enum SubtotalStyle { SUBTOTAL, FOOD_THEN_SUBTOTAL, MISPRINTED_ZERO }
 
     /** The model variables in record order, for pairwise selection. */
     public static List<Class<? extends Enum<?>>> variables() {

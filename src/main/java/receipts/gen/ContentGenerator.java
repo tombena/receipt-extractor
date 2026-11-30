@@ -17,7 +17,6 @@ import receipts.gen.ReceiptCase.DatePosition;
 import receipts.gen.ReceiptCase.Decoy;
 import receipts.gen.ReceiptCase.DiscountStyle;
 import receipts.gen.ReceiptCase.ItemLayout;
-import receipts.gen.ReceiptCase.SubtotalStyle;
 import receipts.gen.ReceiptCase.MerchantType;
 import receipts.gen.ReceiptCase.TimeRelation;
 import receipts.gen.ReceiptContent.GroundTruth;
@@ -206,7 +205,6 @@ public final class ContentGenerator {
                     lines.add(PrintLine.left(twoCol("Food Sub-Total", subtotal.toPlainString())));
                     lines.add(PrintLine.left(twoCol("Sub-Total", "0.00")));
                 }
-                case NOT_PRINTED -> addDiscountLine(discount);
                 default -> {
                     addDiscountLine(discount);
                     lines.add(PrintLine.left(twoCol(subLabel, subtotal.toPlainString())));
@@ -301,7 +299,7 @@ public final class ContentGenerator {
                     .map(PrintedDate::date).min(LocalDate::compareTo).orElseThrow();
             GroundTruth truth = new GroundTruth(seed, c.asMap(), merchant, expected, List.copyOf(dates),
                     List.copyOf(items), subtotal,
-                    c.subtotalStyle() == SubtotalStyle.NOT_PRINTED ? null : subtotal, taxRate, tax, surcharge, tip, total);
+                    subtotal, taxRate, tax, surcharge, tip, total);
             return new ReceiptContent(List.copyOf(lines), truth);
         }
 

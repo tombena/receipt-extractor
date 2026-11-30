@@ -26,9 +26,10 @@ One seed per receipt, so every file can be regenerated exactly.
 
 ## 2. Case selection
 
-`ReceiptCase` has one enum per model variable. All 15 variables together have about 370
-million combinations; the pairwise list for seed 42 has **85 cases** (76 before the three item
-variables were added on 2026-11-28). The order is fixed for
+`ReceiptCase` has one enum per model variable. All 15 variables together have about 279
+million combinations; the pairwise list for seed 42 has **81 cases** (76 before the three item
+variables were added on 2026-11-28, 85 until `subtotalStyle` lost its "none printed" value on
+2026-11-30). The order is fixed for
 a seed, so `--start` walks through the list run by run.
 
 | Variable | Values | Model section |
@@ -47,7 +48,7 @@ a seed, so `--start` walks through the list run by run.
 | `colorMode` | black-and-white filter, grayscale | 2.1 |
 | `itemLayout` | name and amount; quantity column `1  Item`; `2 @ 2.99` line under the name | 2.5 |
 | `discountStyle` | none; one discount line printed `-1.00`, `(1.00)` or `1.00-`; `-1.00` plus a `TOTAL SAVINGS` / `You saved` line below the total | 2.5 |
-| `subtotalStyle` | one subtotal; `Food Sub-Total` (before discounts) then `Sub-Total`; `Food Sub-Total` then a misprinted `Sub-Total 0.00`; none printed | 2.6 |
+| `subtotalStyle` | one subtotal; `Food Sub-Total` (before discounts) then `Sub-Total`; `Food Sub-Total` then a misprinted `Sub-Total 0.00`. A subtotal is always printed, so every generated receipt can be balanced; receipts without one are covered by offline unit tests | 2.6 |
 
 ## 3. Content rules
 
@@ -100,7 +101,7 @@ a seed, so `--start` walks through the list run by run.
 
 | Tier | What runs | Cost | Command |
 |---|---|---|---|
-| Offline | `GeneratedTextDateTest` sends `printedText` of all 85 cases x 5 seeds (425 receipts) straight to `DateFinder`; `GeneratedTextItemsTest` sends the same text to `ItemFinder` (see `docs/items-and-subtotal.md`). `PairwiseTest` checks pair coverage and determinism | Free, under a second | `mvn test` |
+| Offline | `GeneratedTextDateTest` sends `printedText` of all 81 cases x 5 seeds (405 receipts) straight to `DateFinder`; `GeneratedTextItemsTest` sends the same text to `ItemFinder` (see `docs/items-and-subtotal.md`). `PairwiseTest` checks pair coverage and determinism | Free, under a second | `mvn test` |
 | OCI | Generated PDFs go through the real extractor via `ReceiptDateExtractorIT` | One OCI transaction per page, more with rotation retries | see below |
 
 ```bash
@@ -110,7 +111,7 @@ mvn verify -DskipUTs -Dreceipts.dir=generated
 ```
 
 Each run writes `expected-dates.csv` and `expected-items.csv` (item count including discounts,
-items sum, and the subtotal, empty when none is printed), so the OCI tier checks both.
+items sum, and the printed subtotal), so the OCI tier checks both.
 
 When the offline test fails, its message counts failures by variable value; a value that
 shows up in every failure is the likely cause.

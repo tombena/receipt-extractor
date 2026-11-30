@@ -36,7 +36,9 @@ the date.
 - **Items** come from OCI's `Items` field (`ItemName`, `ItemQuantity`, `ItemPrice`,
   `ItemTotalPrice`). With no line total, it is unit price × quantity. With a quantity and no
   unit price, the unit price is line total ÷ quantity when that divides evenly to the cent. An
-  item with no amount is skipped. An item whose amount isn't in the OCR text is kept, with a note.
+  item with no amount is skipped. When OCI's line total isn't printed but its quantity × unit price
+  is (or a `2 @ 6.49` line is), the product is used. Otherwise an item whose amount isn't in the
+  OCR text is kept, with a note.
   An item OCI gives no name takes the printed label on its row, or the row above when its row is
   a quantity line such as `2 @ 11.50`.
 - **Items OCI missed.** A priced row below OCI's first item (or anywhere from the top of the page,
@@ -68,14 +70,16 @@ the date.
 | `SavedOciResponseTest` | Real OCI responses for 3 generated receipts (`src/test/resources/oci/`): upside down with an item OCI missed and an item without a name; items with no amounts; a price column a row off its labels | `mvn test` |
 | `AmountsTest` | Reading amounts: `$`, thousands separators, the three negative styles, and things that are not amounts (times, dates, phone numbers, SKUs, reference numbers) | `mvn test` |
 | `ItemFinderTest` | One test per layout: balanced, unbalanced, misprinted 0.00, only 0.00, subtotal not printed, OCI subtotal not printed, discounts from OCI and from OCR, savings summary, quantity and unit price | `mvn test` |
-| `GeneratedTextItemsTest` | All 85 pairwise generated cases × 5 seeds (425 receipts), with four simulated OCI answers. One reads everything. One misses the discount and the subtotal. One leaves out an item and the first item's name. One names a single item with no amount. In the last three, the OCR text has to supply what is missing. Item names are checked too. | `mvn test` |
+| `GeneratedTextItemsTest` | All 81 pairwise generated cases × 5 seeds (405 receipts), with four simulated OCI answers. One reads everything. One misses the discount and the subtotal. One leaves out an item and the first item's name. One names a single item with no amount. In the last three, the OCR text has to supply what is missing. Item names are checked too. | `mvn test` |
 | `RealCapturesTest` | OCI responses saved from the real receipts by `DumpOciResult`, checked against `real-samples/expected-items.csv` and `expected-dates.csv`. Offline, skipped on a fresh clone. | `mvn test` |
 | `ReceiptDateExtractorIT` | Real or generated PDFs through OCI, checked against `expected-items.csv` in the same folder. Each PDF is sent once per run, shared with the date test. | OCI |
 
 The generator has three new model variables for this (see `docs/receipt-generator.md`):
 `itemLayout` (name + amount, quantity column, `2 @ 2.99` line), `discountStyle` (none, `-1.00`,
 `(1.00)`, `1.00-`, plus a `TOTAL SAVINGS` line below the total) and `subtotalStyle` (one
-subtotal; `Food Sub-Total` then `Sub-Total`; a misprinted `Sub-Total 0.00`; none printed).
+subtotal; `Food Sub-Total` then `Sub-Total`; a misprinted `Sub-Total 0.00`). Since 2026-11-30 a
+generated receipt always prints a subtotal, so every demo receipt can be checked to the cent; the
+`INCOMPLETE` path (no subtotal printed) is covered by `ItemFinderTest` and real receipts instead.
 
 A quick mutation check showed these tests catch real mistakes. Turning off the OCR discount
 lines failed 365 of 425 generated receipts, and turning off "the subtotal that matches the

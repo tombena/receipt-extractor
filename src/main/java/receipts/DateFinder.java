@@ -90,6 +90,43 @@ public final class DateFinder {
         return out;
     }
 
+    /** A numeric date whose year OCR cut short: "10-17-2" or "10/17/202" for 10/17/2026. */
+    private static final Pattern CUT_OFF_YEAR =
+            Pattern.compile("(?<![\\d/.\\-])(\\d{1,2}) ?([/.\\-]) ?(\\d{1,2}) ?\\2 ?(\\d|\\d{3})(?![\\d/.\\-])");
+
+    /**
+     * Dates whose printed year OCR cut short, completed with the latest year that starts with the
+     * digits read and keeps the date in the past year ("10-17-2" read on 2026-11-30 is 2026-10-17).
+     * A last resort, used only when no full date is printed and the model gives none either.
+     */
+    public List<LocalDate> cutOffYearDates(List<String> lines) {
+        List<LocalDate> out = new ArrayList<>();
+        for (String line : lines) {
+            if (line == null || isUnrelated(line)) {
+                continue;
+            }
+            Matcher m = CUT_OFF_YEAR.matcher(line);
+            while (m.find()) {
+                int a = toInt(m.group(1));
+                int b = toInt(m.group(3));
+                int month = monthFirst ? a : b;
+                int day = monthFirst ? b : a;
+                for (int year = today.getYear(); year >= today.getYear() - 1; year--) {
+                    if (!Integer.toString(year).startsWith(m.group(4))) {
+                        continue;
+                    }
+                    List<LocalDate> found = new ArrayList<>();
+                    addIfPlausible(found, year, month, day);
+                    if (!found.isEmpty() && found.get(0).isAfter(today.minusYears(1))) {
+                        out.addAll(found);
+                        break;
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** Parses a single value, e.g. the raw text of the model's TransactionDate field. */
     public Optional<LocalDate> parse(String text) {
         if (text == null) {

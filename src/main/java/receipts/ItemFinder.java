@@ -146,6 +146,24 @@ final class ItemFinder {
                     break;
                 }
             }
+            if (row == null && it.quantity() != null && it.unitPrice() != null) {
+                // OCI's line total can be misread while its quantity and unit price are right
+                // (2 x 6.49 given as 12.00): use their product when that is what is printed.
+                BigDecimal product = cents(it.unitPrice().multiply(it.quantity()));
+                Pattern qtyLine = Pattern.compile("(?<![\\d.])" + it.quantity().stripTrailingZeros().toPlainString()
+                        + "\\s*[@xX]\\s*\\$?\\s*" + Pattern.quote(it.unitPrice().abs().toPlainString()) + "(?!\\d)");
+                for (Row r : rows) {
+                    String text = r.label() + (r.amount() == null ? "" : " " + r.amount().toPlainString());
+                    boolean productPrinted = r.amount() != null && r.amount().abs().compareTo(product.abs()) == 0;
+                    if (!usedRows.contains(r.index()) && (productPrinted || qtyLine.matcher(text).find())) {
+                        row = r;
+                        out.notes.add("Item \"" + it.name() + "\" total " + it.lineTotal() + " is not printed; used "
+                                + it.quantity() + " x " + it.unitPrice() + " = " + product + " from the printed row");
+                        it = new ReceiptItem(it.name(), it.quantity(), it.unitPrice(), product, it.source());
+                        break;
+                    }
+                }
+            }
             if (row == null) {
                 out.notes.add("Item \"" + it.name() + "\" amount " + it.lineTotal() + " not found in the OCR text");
             } else {

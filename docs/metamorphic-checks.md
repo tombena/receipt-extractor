@@ -12,7 +12,7 @@ Code: `src/test/java/receipts/MetamorphicTextTest.java` (text), `src/main/java/r
 
 ## 1. Text checks (offline, free)
 
-`MetamorphicTextTest` starts from the generated receipts of step 2 (85 pairwise cases x 2
+`MetamorphicTextTest` starts from the generated receipts of step 2 (81 pairwise cases x 2
 seeds, `today` = 2026-11-27). Each source receipt's `printedText` is transformed, and the
 follow-up goes through `DateFinder` and `ReceiptDateExtractor.choose` with no model date, as if
 OCI had read the changed text perfectly.

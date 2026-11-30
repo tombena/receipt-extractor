@@ -376,7 +376,25 @@ public final class ReceiptDateExtractor {
         } else if (ex.modelDate.isPresent()) {
             ex.date = ex.modelDate;
             ex.source = "TransactionDate field (no date in OCR text)";
+        } else {
+            Optional<LocalDate> cutOff = finder.cutOffYearDates(searched).stream().min(LocalDate::compareTo);
+            if (cutOff.isPresent()) {
+                ex.date = cutOff;
+                ex.source = "OCR text with the year cut off, completed as " + cutOff.get().getYear();
+            }
         }
+    }
+
+    /** True when {@code text} holds {@code year} as a group of four digits, or of its last two digits. */
+    static boolean showsYear(String text, int year) {
+        String full = Integer.toString(year);
+        String shortYear = String.format("%02d", year % 100);
+        for (String group : text.split("\\D+")) {
+            if (group.equals(full) || group.equals(shortYear)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Optional<LocalDate> fromFieldValue(FieldValue value, DateFinder finder) {
@@ -390,6 +408,12 @@ public final class ReceiptDateExtractor {
         }
         if (value instanceof ValueDate vd && vd.getValue() != null) {
             LocalDate d = vd.getValue().toInstant().atZone(ZoneId.of("UTC")).toLocalDate();
+            // OCI turns a cut-off year into a date anyway ("10-17-2" became 2002-10-17). Trust its date
+            // only when its text shows the year, as four digits or the last two.
+            String text = value.getText();
+            if (text != null && !text.isBlank() && !showsYear(text, d.getYear())) {
+                return Optional.empty();
+            }
             return finder.parse(d.toString());
         }
         return Optional.empty();
