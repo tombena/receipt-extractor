@@ -167,7 +167,9 @@ export OCI_COMPARTMENT_ID=<compartment-ocid>
 mvn spring-boot:run
 ```
 
-Then, from another terminal:
+Open http://localhost:8080/ in a browser to upload a receipt PDF and see the date, items, subtotal and check (`src/main/resources/static/index.html`, which calls `POST /receipts`).
+
+Or, from another terminal:
 
 ```bash
 curl -F file=@receipt.pdf http://localhost:8080/receipts

@@ -2,6 +2,9 @@ package receipts.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,6 +46,18 @@ class ReceiptApiApplicationTest {
         assertThat(extractor).isNotNull();
         assertThat(oci.compartmentId()).isEqualTo("ocid1.compartment.oc1..test");
         assertThat(oci.profile()).isEqualTo("DEFAULT");
+    }
+
+    @Test
+    void servesTheUploadPage() throws Exception {
+        // "/" forwards to the welcome page; MockMvc doesn't follow forwards, so check both steps.
+        mvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("index.html"));
+        mvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("<form id=\"upload\"")))
+                .andExpect(content().string(containsString("fetch('receipts'")));
     }
 
     @Test
