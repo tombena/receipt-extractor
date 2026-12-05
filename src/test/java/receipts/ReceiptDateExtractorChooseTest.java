@@ -53,4 +53,12 @@ class ReceiptDateExtractorChooseTest {
         var ex = choose(LocalDate.of(2026, 2, 2), "Thank you", "TOTAL 12.00");
         assertEquals(LocalDate.of(2026, 2, 2), ex.date.orElseThrow());
     }
+
+    @org.junit.jupiter.api.Test
+    void showsYearNeedsTheYearDigits() {
+        org.junit.jupiter.api.Assertions.assertTrue(ReceiptDateExtractor.showsYear("10/17/2026", 2026));
+        org.junit.jupiter.api.Assertions.assertTrue(ReceiptDateExtractor.showsYear("JUN 10 '26", 2026));
+        org.junit.jupiter.api.Assertions.assertFalse(ReceiptDateExtractor.showsYear("10-17-2", 2002), "cut-off year");
+        org.junit.jupiter.api.Assertions.assertFalse(ReceiptDateExtractor.showsYear("6/14", 2026), "no year");
+    }
 }

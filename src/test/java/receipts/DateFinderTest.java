@@ -104,4 +104,14 @@ class DateFinderTest {
         assertEquals(LocalDate.of(2026, 3, 27), find("2026 -03 -27 19:15").orElseThrow());
         assertEquals(LocalDate.of(2026, 3, 27), find("2026- 03- 27").orElseThrow());
     }
+
+    @Test
+    void cutOffYearIsCompletedWithinThePastYear() {
+        assertEquals(List.of(LocalDate.of(2026, 10, 17)), finder.cutOffYearDates(List.of("Date: 10-17-2", "12:53p")));
+        assertEquals(List.of(LocalDate.of(2026, 3, 4)), finder.cutOffYearDates(List.of("03/04/202")));
+        // December 2026 would be in the future, so it is December 2025.
+        assertEquals(List.of(LocalDate.of(2025, 12, 9)), finder.cutOffYearDates(List.of("12-09-2")));
+        assertEquals(List.of(), finder.cutOffYearDates(List.of("Valid thru 10-17-2", "Ref 4-5-7", "10-17-26")),
+                "unrelated lines, years that start with another digit, and full dates are not cut off");
+    }
 }

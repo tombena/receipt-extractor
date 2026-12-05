@@ -302,4 +302,21 @@ class ItemFinderTest {
         assertEquals(1, r.items.size());
         assertEquals(Check.BALANCED, r.check);
     }
+
+    @Test
+    void misreadOciTotalIsReplacedByQuantityTimesUnitPriceWhenThatIsPrinted() {
+        Items r = ItemFinder.find(List.of(new OciItem("Granola Bar", "3", "1.25", "3.50"), item("Juice", "2.10")), List.of(),
+                List.of("Granola Bar", "  3 @ 1.25   3.75", "Juice 2.10", "Subtotal 5.85"));
+        assertEquals(d("3.75"), r.items.get(0).lineTotal());
+        assertEquals(Check.BALANCED, r.check);
+    }
+
+    @Test
+    void misreadOciTotalIsReplacedWhenTheQuantityLineIsPrinted() {
+        // The OCR lost the cents of the line total ("12" for 12.98), but "2 @ 6.49" is readable.
+        Items r = ItemFinder.find(List.of(new OciItem("Trail Mix", "2", "6.49", "12"), item("Gum", "2.49")), List.of("15.47"),
+                List.of("Trail Mix", "  2 @ 6.49   12", "Gum 2.49", "Subtotal 15.47"));
+        assertEquals(List.of(d("12.98"), d("2.49")), r.items.stream().map(ReceiptItem::lineTotal).toList(), r.notes.toString());
+        assertEquals(Check.BALANCED, r.check);
+    }
 }

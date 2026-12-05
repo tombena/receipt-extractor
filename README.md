@@ -29,7 +29,7 @@ Here's the approach using model-based testing:
 - `src/main/java/receipts/ReceiptDateExtractor.java`: the entry point. Run it on one receipt.
   - `main` loads `~/.oci/config`, creates the client, and prints the model's raw date, the parsed date and where the date came from.
   - `analyze` sends the PDF inline in one `analyzeDocument` call, using document type RECEIPT with key-value and text extraction.
-  - `extract` reads the `TransactionDate` field and the OCR lines; `choose` returns the oldest purchase date in the OCR text and uses the model's date only when the text has none. The model's date can be a date that isn't printed, or the later of two purchase dates.
+  - `extract` reads the `TransactionDate` field and the OCR lines; `choose` returns the oldest purchase date in the OCR text and uses the model's date only when the text has none (and only if the model's text shows the year); as a last resort, a printed date whose year OCR cut off is completed within the past year. The model's date can be a date that isn't printed, or the later of two purchase dates.
   - `extractWithRotationRetry` resends the PDF rotated 180, 90 and 270 degrees when no date is found. OCI can miss text on upside-down or sideways photos, and each retry costs one more transaction.
     A failed OCI call is retried twice (after 1 s, then 3 s) when the error can be temporary: throttling (429), server errors (5xx) or network errors. Other errors, or a third failure, count as "no date" and the next rotation is tried. The OCI call sits behind the `Analyzer` interface so tests can script its answers.
 - `src/main/java/receipts/ItemFinder.java`: items, discounts and subtotal from OCI's `Items` and `Subtotal` fields, cross-checked against the OCR text, and the items-to-subtotal check. Discounts are negative items; when several subtotals are printed, the one equal to the items wins.
@@ -58,7 +58,15 @@ Here's the approach using model-based testing:
 - `src/test/java/receipts/gen/`: `GeneratedTextDateTest` feeds generated text straight to `DateFinder` (offline, no OCI); `PairwiseTest` checks the case selection.
 - `src/test/java/receipts/MetamorphicTextTest.java`: metamorphic checks on generated receipt text (reformat, noise, reorder, extra dates, date shift, OCR spacing), offline.
 - `src/main/java/receipts/meta/`: `ImageMorph` and `MorphReceipts` write changed copies of a receipt PDF (downscaled, blurred, dark, JPEG, skewed and more) with their expected dates, for OCI runs.
-- `pom.xml`: the OCI SDK dependencies and the `exec:java` main class.
+- `src/main/java/receipts/ReceiptExtractor.java`, `ReceiptResult.java`: the public entry point, with no Spring in it. `extract(byte[] pdf)` runs the same rotation and retry logic as the command line and returns the date, items, subtotal, check and OCI errors as an immutable record.
+- `src/main/java/receipts/api/`: the REST API, built with Spring Boot (see [REST API](#rest-api-spring-boot)).
+  - `ReceiptApiApplication` starts it; only this package is scanned by Spring, so the extractor stays plain Java.
+  - `ReceiptConfig` creates the beans: OCI credentials, one shared `AIServiceDocumentClient` (closed on shutdown) and the `ReceiptExtractor`.
+  - `OciProperties` holds the `receipts.oci.*` settings from `src/main/resources/application.properties`; the app refuses to start without a compartment ID.
+  - `ReceiptController` serves `POST /receipts`.
+- `src/test/java/receipts/ReceiptExtractorTest.java`: the public entry point with saved OCI answers, offline.
+- `src/test/java/receipts/api/`: `ReceiptControllerTest` tests the web layer alone (`@WebMvcTest`, fake extractor); `ReceiptApiApplicationTest` starts the whole app with fake OCI beans and checks the wiring and `/actuator/health`. Both offline.
+- `pom.xml`: the OCI SDK and Spring Boot dependencies, and the `exec:java` and `spring-boot:run` main classes. The OCI SDK's HTTP client needs Jersey 3.0, so the pom pins it before Spring Boot's version list, which would otherwise upgrade it to Jersey 4.
 
 
 
@@ -149,3 +157,44 @@ Several PDFs, or a folder of them, run in parallel (up to 8 at once, or `-Drecei
 ```bash
 mvn -q compile exec:java -Dexec.args="real-samples/ <compartment-ocid>"
 ```
+
+## REST API (Spring Boot)
+
+The same extractor as a web service. Credentials and region come from `~/.oci/config`, as for the command line; the compartment comes from `OCI_COMPARTMENT_ID`.
+
+```bash
+export OCI_COMPARTMENT_ID=<compartment-ocid>
+mvn spring-boot:run
+```
+
+Then, from another terminal:
+
+```bash
+curl -F file=@receipt.pdf http://localhost:8080/receipts
+curl http://localhost:8080/actuator/health
+```
+
+`POST /receipts` takes one PDF as the form field `file` and returns JSON:
+
+```json
+{
+  "date": "2026-11-11",
+  "dateSource": "OCR text, TransactionDate agrees",
+  "items": [{ "name": "House Burger", "quantity": null, "unitPrice": null, "lineTotal": 14.50 }],
+  "itemsSum": 14.50,
+  "subtotal": 14.50,
+  "check": "BALANCED",
+  "gap": null,
+  "notes": [],
+  "ociCalls": 1,
+  "ociErrors": [],
+  "ociFailed": false,
+  "timeMs": 3120
+}
+```
+
+Errors are problem-details JSON (RFC 9457): 400 when the upload is missing, is not a PDF or can't be opened, 413 over 10 MB, and 502 when OCI never answered (`detail` lists the OCI errors).
+
+Settings live in `src/main/resources/application.properties` and can be overridden on the command line, for example `mvn spring-boot:run -Dspring-boot.run.arguments="--server.port=9090 --receipts.oci.profile=OTHER"`.
+
+`mvn package` also builds a runnable jar: `java -jar target/receipt-extractor-0.1.0-SNAPSHOT.jar`.

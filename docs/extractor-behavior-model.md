@@ -22,7 +22,11 @@ model's field can be a date that is not printed, or the later of two purchase da
 | yes | a later printed date | oldest OCR purchase date | `OCR text, older than TransactionDate <date>` |
 | yes | not printed | oldest OCR purchase date | `OCR text, TransactionDate <date> not printed, ignored` |
 | no | present | `TransactionDate` | `TransactionDate field (no date in OCR text)` |
+| no, but a date with its year cut off (`10-17-2`) | none | that date, year completed within the past year | `OCR text with the year cut off, completed as <year>` |
 | no | none | no date | `none` |
+
+The model's `TransactionDate` counts only when its text shows the year (four digits, or the last
+two): OCI turns a cut-off `10-17-2` into 2002-10-17, which is ignored.
 
 "Purchase date" means a plausible date (2000 to today) on a line that is not about an
 unrelated date. `DateFinder.isUnrelated` skips lines with words such as `member`, `since`,

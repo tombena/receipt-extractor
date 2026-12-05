@@ -23,6 +23,8 @@ the examples use made-up values.
 | 15 | 2026-11-29 | Real receipts (OCI) | A date OCR split into two overlapping pieces was not read, and a yearless `TransactionDate` won | not committed yet |
 | 16 | 2026-11-30 | Generated demo receipts (OCI) | No items found when OCI listed items without amounts, or none | not committed yet |
 | 17 | 2026-11-30 | Generated demo receipts (OCI) | A price column a whole row off its labels paired prices with the wrong labels | not committed yet |
+| 18 | 2026-11-30 | Generated demo receipts (OCI) | A date with its year cut off by OCR became 2002 | not committed yet |
+| 19 | 2026-11-30 | Generated demo receipts (OCI) | OCI's misread line total was kept although `2 @ 6.49` was readable | not committed yet |
 
 ---
 
@@ -251,6 +253,36 @@ row tolerance is never more than half the usual distance between text rows. Save
 **Still failing on that receipt:** OCI's OCR left out a whole item line (`Spicy Miso Ramen 16.00`)
 and the minus of `0.50-`, so the items there can't add up. The result is `INCOMPLETE`, since no
 subtotal is printed.
+
+---
+
+## 18. A date with its year cut off became 2002
+
+**Seen on:** a crumpled, sideways generated store receipt printing `Date: 10-17-2026`. OCR read
+`10-17-2`, so no full date was in the text; OCI's `TransactionDate` text was also `10-17-2`, and
+its date value 2002-10-17, which was returned.
+
+**Cause:** the model's date value was trusted even though its text has no year.
+
+**Fix:** the model's date counts only when its text shows the year (four digits or the last
+two). As a last resort, a numeric date whose year is cut short (`10-17-2`, `10/17/202`) is
+completed with the latest year that starts with those digits and keeps the date within the past
+year. Unit tests: `showsYearNeedsTheYearDigits`, `cutOffYearIsCompletedWithinThePastYear`;
+saved response: `cutOffYearAndMisreadLineTotal`.
+
+---
+
+## 19. OCI's misread line total was kept
+
+**Seen on:** the same receipt. It prints `TRAIL MIX DLX` / `2 @ 6.49   12.98`; OCR read the total as
+`12`, and OCI gave quantity 2, unit price 6.49 and line total 12.00. The sum fell 0.98 short.
+
+**Cause:** an OCI total that is not printed was kept as it is.
+
+**Fix:** when OCI's total isn't printed but quantity × unit price is, or the `2 @ 6.49` line is,
+the product is used, with a note. Unit tests:
+`misreadOciTotalIsReplacedByQuantityTimesUnitPriceWhenThatIsPrinted`,
+`misreadOciTotalIsReplacedWhenTheQuantityLineIsPrinted`.
 
 ---
 

@@ -71,4 +71,20 @@ class SavedOciResponseTest {
                 r.items.stream().map(ReceiptItem::lineTotal).toList(), r.items.toString());
         assertEquals(ItemFinder.Check.INCOMPLETE, r.check);
     }
+
+    /**
+     * Generated demo2 case 14 of seed 42, crumpled and sideways. The OCR reads "Date: 10-17-2026" as
+     * "10-17-2" and OCI turns that into 2002-10-17; it reads the line total 12.98 as "12" and OCI gives
+     * 12.00, while "2 @ 6.49" is readable.
+     */
+    @Test
+    void cutOffYearAndMisreadLineTotal() throws Exception {
+        ReceiptDateExtractor.Extraction ex = ReceiptDateExtractor.extract(
+                DumpOciResult.readResult(Path.of("src/test/resources/oci", "generated-demo2-014-cut-off-year.json")),
+                new DateFinder(true, java.time.LocalDate.of(2026, 11, 30)));
+        assertEquals(Optional.of(java.time.LocalDate.of(2026, 10, 17)), ex.date, ex.source);
+        assertEquals(List.of(new BigDecimal("12.98"), new BigDecimal("2.49"), new BigDecimal("-1.00")),
+                ex.items.items.stream().map(ReceiptItem::lineTotal).toList(), ex.items.notes.toString());
+        assertEquals(ItemFinder.Check.BALANCED, ex.items.check);
+    }
 }

@@ -1,0 +1,12 @@
+<!-- Command line runs (mvn exec:java): warnings and errors only, so the receipt output stays readable.
+     The API raises the level again in application.properties (logging.level.root). -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss.SSS} %-5level %logger{36} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>
